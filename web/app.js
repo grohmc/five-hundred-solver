@@ -115,6 +115,7 @@ function render() {
 function stop(message) {
   workers.forEach((w) => w.terminate());
   workers = [];
+  $('progress').hidden = true;
   $('status').textContent = message;
   $('run').textContent = 'Simulate';
 }
@@ -130,6 +131,9 @@ function run() {
   const started = performance.now();
   $('results').hidden = true;
   $('run').textContent = 'Stop';
+  $('progress').max = total;
+  $('progress').value = 0;
+  $('progress').hidden = false;
   $('status').textContent = 'Dealing…';
   workers = Array.from({ length: count }, (_, from) => {
     const w = new Worker('worker.js');
@@ -141,9 +145,11 @@ function run() {
         if (r & 16) alone++;
       }
       played += data.batch.length;
+      $('progress').value = played;
       $('status').textContent = `${played.toLocaleString()} of ${total.toLocaleString()} games`;
       if (data.done && --running === 0) {
         stop(`${total.toLocaleString()} games in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+        $('progress').hidden = false; // leave the full bar up until something changes
         show({ tricks, alone, total, trump, called });
       }
     };
