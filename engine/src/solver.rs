@@ -139,7 +139,7 @@ impl Solver {
     /// Tricks `leader` can certainly cash right now without losing the lead.
     fn cashable(&self, leader: usize) -> i32 {
         let t = self.trump;
-        let mut total = 0;
+        let (mut trumps, mut side) = (0, 0);
         for s in 0..5 {
             let mine = self.hand[leader][s];
             if mine == 0 {
@@ -148,17 +148,27 @@ impl Solver {
             // Length of my unbroken run from the top of the suit.
             let theirs = self.rem[s] & !mine;
             let mut run = if theirs == 0 { mine.count_ones() } else { (mine >> (top(theirs) + 1)).count_ones() };
-            if s != t {
-                // Anyone holding trump must be made to follow.
-                for p in 0..4 {
-                    if p != leader && self.hand[p][t] != 0 {
-                        run = run.min(self.hand[p][s].count_ones());
-                    }
+            if s == t {
+                trumps = run as i32;
+                continue;
+            }
+            // Opponents holding trump must be made to follow.
+            for p in 0..4 {
+                if self.att[p] != self.att[leader] && self.hand[p][t] != 0 {
+                    run = run.min(self.hand[p][s].count_ones());
                 }
             }
-            total += run as i32;
+            side += run as i32;
         }
-        total
+        // A partner need not trump my winners until only trumps are left. That
+        // first forced trump still wins the trick, but takes the lead away.
+        for p in 0..4 {
+            if p != leader && self.att[p] == self.att[leader] && self.hand[p][t] != 0 {
+                let others: u32 = (0..5).filter(|&s| s != t).map(|s| self.hand[p][s].count_ones()).sum();
+                side = side.min(others as i32 + (trumps == 0) as i32);
+            }
+        }
+        trumps + side
     }
 
     /// Top trumps in one hand always win, whoever leads.

@@ -109,6 +109,17 @@ mod tests {
     }
 
     #[test]
+    fn partners_joker_does_not_slow_down_a_sure_hand() {
+        // All ten spades in no trump, calling the joker: ten tricks, with hardly any search.
+        let hand: Vec<Card> = (5..=14).map(|r| card(0, r)).collect();
+        let mut sv = Solver::new();
+        for i in 0..50 {
+            assert_eq!(play(&mut sv, &hand, NO_TRUMP, JOKER, 1, i).tricks, 10);
+        }
+        assert!(sv.nodes < 5000, "{} nodes", sv.nodes);
+    }
+
+    #[test]
     fn called_card_is_in_the_kitty_one_time_in_eleven() {
         let hand: Vec<Card> = deck()[..10].to_vec();
         let mut rng = Rng::new(5);
