@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Five Hundred Solver</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Five Hundred Solver</h1>
+
+  <section>
+    <div class="head"><h2>Your hand <span id="count"></span></h2><button id="clear" class="link">Clear</button></div>
+    <div id="hand" class="cards"></div>
+  </section>
+
+  <section>
+    <h2>Trump</h2>
+    <div id="trump" class="choices"></div>
+  </section>
+
+  <section>
+    <h2>Card you'll call</h2>
+    <label class="visually-hidden" for="called">Card you'll call</label>
+    <select id="called"></select>
+  </section>
+
+  <button id="run" class="primary">Simulate</button>
+  <p id="status" role="status"></p>
+
+  <section id="results" hidden>
+    <h2 id="title"></h2>
+    <p id="summary"></p>
+    <h3>Tricks taken, % of games</h3>
+    <div id="chart"></div>
+    <h3>Expected net points by bid</h3>
+    <table>
+      <thead><tr><th>Bid</th><th>Worth</th><th>Makes it</th><th>Net points</th></tr></thead>
+      <tbody id="bids"></tbody>
+    </table>
+    <p class="note" id="note"></p>
+  </section>
+</main>
+<div id="tip" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

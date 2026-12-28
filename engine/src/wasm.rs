@@ -1,0 +1,38 @@
+//! Plain C-style exports, so the browser needs no generated glue code.
+//! JS writes the ten card ids at `input()`, then calls `play_game`.
+
+use crate::{cards, sim, solver::Solver};
+use std::cell::{Cell, RefCell};
+
+thread_local! {
+    static INPUT: Cell<[u8; 10]> = const { Cell::new([0; 10]) };
+    static SOLVER: RefCell<Solver> = RefCell::new(Solver::new());
+}
+
+#[no_mangle]
+pub extern "C" fn input() -> *mut u8 {
+    INPUT.with(|i| i.as_ptr() as *mut u8)
+}
+
+/// Tricks taken, plus 16 if the bidder was alone, or -1 for invalid input.
+#[no_mangle]
+pub extern "C" fn play_game(trump: u32, called: u32, seed: u32, index: u32) -> i32 {
+    let hand = INPUT.with(|i| i.get());
+    if called > cards::JOKER as u32 || !sim::valid(&hand, trump as usize, called as u8) {
+        return -1;
+    }
+    let o = SOLVER.with(|s| sim::play(&mut s.borrow_mut(), &hand, trump as usize, called as u8, seed, index));
+    o.tricks as i32 + if o.alone { 16 } else { 0 }
+}
+
+/// Points the defenders get when the bidding side takes `taken`.
+#[no_mangle]
+pub extern "C" fn defender_points(taken: u32) -> i32 {
+    cards::defender_points(taken)
+}
+
+/// Points for bidding `bid` and taking `taken`.
+#[no_mangle]
+pub extern "C" fn score(trump: u32, bid: u32, taken: u32) -> i32 {
+    cards::score(trump as usize, bid, taken)
+}

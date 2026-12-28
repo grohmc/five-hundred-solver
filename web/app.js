@@ -1,0 +1,231 @@
+// Card ids match engine/src/cards.rs: suit * 11 + rank - 4, joker 44.
+const SUITS = ['♠', '♣', '♦', '♥'];
+const SUIT_NAMES = ['Spades', 'Clubs', 'Diamonds', 'Hearts', 'No trump'];
+const RANKS = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+const JOKER = 44;
+const NO_TRUMP = 4;
+const GAMES = 10000;
+const $ = (id) => document.getElementById(id);
+
+const suitOf = (c) => Math.floor(c / 11);
+const rankName = (c) => RANKS[c % 11 + 4] ?? String(c % 11 + 4);
+const cardName = (c) => (c === JOKER ? 'Joker' : rankName(c) + SUITS[suitOf(c)]);
+const exists = (c) => c !== 0 && c !== 11; // no black fours
+
+const state = { hand: new Set(), trump: 3, called: null, ...load() };
+let workers = [];
+let engine;
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem('five-hundred'));
+    return s ? { ...s, hand: new Set(s.hand) } : {};
+  } catch {
+    return {};
+  }
+}
+function save() {
+  try {
+    localStorage.setItem('five-hundred', JSON.stringify({ ...state, hand: [...state.hand] }));
+  } catch { /* private browsing: just don't remember */ }
+}
+
+function button(html, onclick, className = '') {
+  const b = document.createElement('button');
+  b.innerHTML = html;
+  b.className = className;
+  b.onclick = onclick;
+  return b;
+}
+
+// --- Inputs ---
+
+const cardButtons = new Map();
+function buildInputs() {
+  for (let s = 0; s < 4; s++) {
+    const row = document.createElement('div');
+    row.className = 'suit';
+    for (let c = s * 11 + 10; c >= s * 11; c--) {
+      if (!exists(c)) continue;
+      const b = button(`${rankName(c)}<small>${SUITS[s]}</small>`, () => toggle(c), s > 1 ? 'red' : '');
+      b.setAttribute('aria-label', cardName(c));
+      cardButtons.set(c, b);
+      row.append(b);
+    }
+    $('hand').append(row);
+  }
+  const joker = button('Joker', () => toggle(JOKER), 'joker');
+  cardButtons.set(JOKER, joker);
+  $('hand').append(joker);
+
+  SUIT_NAMES.forEach((name, t) => {
+    const b = button(t < 4 ? SUITS[t] : 'No trump', () => change({ trump: t }), t === 2 || t === 3 ? 'red' : '');
+    b.setAttribute('aria-label', name);
+    $('trump').append(b);
+  });
+  $('called').onchange = (e) => change({ called: e.target.value === '' ? null : Number(e.target.value) });
+  $('clear').onclick = () => change({ hand: new Set(), called: null });
+  $('run').onclick = () => (workers.length ? stop('Stopped.') : run());
+}
+
+function toggle(c) {
+  const hand = new Set(state.hand);
+  if (!hand.delete(c)) hand.add(c);
+  change({ hand, called: state.called === c ? null : state.called });
+}
+
+function change(patch) {
+  Object.assign(state, patch);
+  save();
+  stop('');
+  $('results').hidden = true;
+  render();
+}
+
+/** Cards not in hand, most likely calls first: trumps from the top, then aces, then the rest. */
+function callOptions() {
+  const t = state.trump;
+  const value = (c) => {
+    if (c === JOKER) return 1000;
+    const [s, r] = [suitOf(c), c % 11 + 4];
+    if (t < NO_TRUMP && r === 11 && s === t) return 900;
+    if (t < NO_TRUMP && r === 11 && s === (t ^ 1)) return 800;
+    if (r === 14) return (s === t ? 700 : 600) + s;
+    return (s === t ? 300 : 0) + r * 4 + s;
+  };
+  return [...cardButtons.keys()].filter((c) => !state.hand.has(c)).sort((a, b) => value(b) - value(a));
+}
+
+function render() {
+  const full = state.hand.size === 10;
+  $('count').textContent = `${state.hand.size} of 10`;
+  for (const [c, b] of cardButtons) {
+    b.setAttribute('aria-pressed', state.hand.has(c));
+    b.disabled = full && !state.hand.has(c);
+  }
+  [...$('trump').children].forEach((b, t) => b.setAttribute('aria-pressed', t === state.trump));
+  $('called').replaceChildren(new Option('Choose a card…', ''), ...callOptions().map((c) => new Option(cardName(c), c)));
+  $('called').value = state.called ?? '';
+  $('run').disabled = !full || state.called === null;
+  $('run').textContent = 'Simulate';
+}
+
+// --- Simulation ---
+
+function stop(message) {
+  workers.forEach((w) => w.terminate());
+  workers = [];
+  $('status').textContent = message;
+  $('run').textContent = 'Simulate';
+}
+
+function run() {
+  const { trump, called } = state;
+  const total = GAMES;
+  const hand = [...state.hand];
+  const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+  const count = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
+  const tricks = Array(11).fill(0);
+  let [played, alone, running] = [0, 0, count];
+  const started = performance.now();
+  $('results').hidden = true;
+  $('run').textContent = 'Stop';
+  $('status').textContent = 'Dealing…';
+  workers = Array.from({ length: count }, (_, from) => {
+    const w = new Worker('worker.js');
+    w.onerror = () => stop('Something went wrong while simulating.');
+    w.onmessage = ({ data }) => {
+      if (data.error) return stop(data.error);
+      for (const r of data.batch) {
+        tricks[r & 15]++;
+        if (r & 16) alone++;
+      }
+      played += data.batch.length;
+      $('status').textContent = `${played.toLocaleString()} of ${total.toLocaleString()} games`;
+      if (data.done && --running === 0) {
+        stop(`${total.toLocaleString()} games in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+        show({ tricks, alone, total, trump, called });
+      }
+    };
+    w.postMessage({ hand, trump, called, seed, from, step: count, total });
+    return w;
+  });
+}
+
+// --- Results ---
+
+const pct = (x) => (x > 0 && x < 0.01 ? '<1%' : x < 1 && x > 0.99 ? '>99%' : `${Math.round(x * 100)}%`);
+const signed = (x) => (Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '') + Math.abs(Math.round(x));
+
+function show({ tricks, alone, total, trump, called }) {
+  const bids = [6, 7, 8, 9, 10].map((bid) => {
+    const points = tricks.map((_, t) => engine.score(trump, bid, t) - engine.defender_points(t));
+    const mean = tricks.reduce((sum, n, t) => sum + n * points[t], 0) / total;
+    const variance = tricks.reduce((sum, n, t) => sum + n * (points[t] - mean) ** 2, 0) / total;
+    const makes = tricks.slice(bid).reduce((a, b) => a + b, 0) / total;
+    return { bid, worth: engine.score(trump, bid, bid), makes, mean, margin: 1.96 * Math.sqrt(variance / total) };
+  });
+  const best = bids.reduce((a, b) => (b.mean > a.mean ? b : a));
+  const average = tricks.reduce((sum, n, t) => sum + n * t, 0) / total;
+  const defenders = tricks.reduce((sum, n, t) => sum + n * engine.defender_points(t), 0) / total;
+  const symbol = trump < 4 ? SUITS[trump] : ' no trump';
+
+  $('title').textContent = `${SUIT_NAMES[trump]}, calling ${cardName(called)}`;
+  $('summary').textContent = best.mean > 0
+    ? `Best bid: ${best.bid}${symbol}, worth ${signed(best.mean)} net points on average. You take ${average.toFixed(1)} tricks on average.`
+    : `Every bid has a net loss on average. You take ${average.toFixed(1)} tricks on average.`;
+  $('bids').replaceChildren(...bids.map((b) => {
+    const tr = document.createElement('tr');
+    if (b === best && b.mean > 0) tr.className = 'best';
+    for (const text of [`${b.bid}${symbol}`, b.worth, pct(b.makes), `${signed(b.mean)} ± ${Math.round(b.margin)}`]) {
+      tr.insertCell().textContent = text;
+    }
+    return tr;
+  }));
+  $('note').textContent = `Net points are yours minus the defenders’, who get 10 per trick (${defenders.toFixed(1)} on average here). `
+    + `Your called card was in the kitty in ${pct(alone / total)} of games, and you played those alone. `
+    + 'The ± is the 95% margin from the number of games. All four players play perfectly with every hand visible, so real games will vary.';
+  chart(tricks, total);
+  $('results').hidden = false;
+  $('results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function chart(tricks, total) {
+  const [W, H, base, slot] = [600, 210, 180, 600 / 11];
+  const peak = Math.max(...tricks);
+  const bars = tricks.map((n, t) => {
+    const x = slot * (t + 0.5);
+    const h = n ? Math.max(2, (n / peak) * 145) : 0;
+    const r = Math.min(4, h);
+    const label = `${t} tricks: ${n} of ${total} games (${(n / total * 100).toFixed(1)}%)`;
+    return `<g tabindex="0" role="img" aria-label="${label}" data-tip="${label}">
+      <rect x="${x - slot / 2}" y="0" width="${slot}" height="${H}" fill="transparent"/>
+      ${n ? `<path class="bar" d="M${x - 12} ${base}v${r - h}q0 ${-r} ${r} ${-r}h${24 - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>
+      <text x="${x}" y="${base - h - 7}">${pct(n / total)}</text>` : ''}
+      <text class="tick" x="${x}" y="${base + 20}">${t}</text></g>`;
+  }).join('');
+  $('chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}">${bars}<line class="axis" x1="0" x2="${W}" y1="${base}" y2="${base}"/></svg>`;
+  for (const g of $('chart').querySelectorAll('g')) {
+    const open = () => {
+      const box = g.getBoundingClientRect();
+      const tip = $('tip');
+      tip.textContent = g.dataset.tip;
+      tip.hidden = false;
+      const half = tip.offsetWidth / 2 + 8;
+      tip.style.left = `${Math.min(innerWidth - half, Math.max(half, box.x + box.width / 2))}px`;
+      tip.style.top = `${box.y - 4}px`;
+    };
+    const close = () => { $('tip').hidden = true; };
+    g.onpointerenter = g.onfocus = open;
+    g.onpointerleave = g.onblur = close;
+  }
+}
+
+buildInputs();
+render();
+fetch('engine.wasm')
+  .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+  .then((bytes) => WebAssembly.instantiate(bytes))
+  .then((m) => { engine = m.instance.exports; })
+  .catch(() => { $('status').textContent = 'Could not load the engine. Run ./build.sh, then reload.'; });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -1,1 +1,29 @@
-# five-hundred-solver
+# Five Hundred Solver
+
+Enter ten cards, trump and the card you'll call. The app simulates 10,000 random deals
+and shows how many tricks you take and the expected points for each bid.
+
+    ./serve.sh     # then open http://localhost:8500
+    ./build.sh     # only after changing the engine (needs Rust + wasm32-unknown-unknown)
+    cd engine && cargo test
+
+## Rules used
+
+- 4 players, 43 cards: red 4s and all 5s to aces, plus one joker. The kitty has 3 cards.
+- The bidder picks up the kitty, buries three and leads the first trick.
+- Whoever holds the called card is the partner. If it was in the kitty, the bidder plays alone.
+- No trump: the joker beats everything, can only be played when out of the suit led,
+  and names the suit to follow when it is led.
+- Avondale scoring (6 spades = 40 to 10 no trump = 520). Failing loses the bid's value;
+  taking all ten tricks scores at least 250.
+- Defenders score 10 per trick, counted once as a team. Expected points are net:
+  the bidding side's points minus the defenders'.
+
+## How it works
+
+- `engine/` (Rust, no dependencies): `cards.rs` rules and scoring, `solver.rs` exact
+  play with all hands visible, `discard.rs` what to bury, `sim.rs` random deals,
+  `wasm.rs` browser interface.
+- `web/`: static app. Web Workers share the games out between CPU cores.
+- The discard uses only the bidder's 13 cards. Its weights come from
+  `cargo run --release --example tune`.
