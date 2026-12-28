@@ -3,8 +3,8 @@
 Enter ten cards, trump and the card you'll call. The app simulates 10,000 random deals
 and shows how many tricks you take and the expected points for each bid.
 
+    ./build.sh     # first time and after changing the engine (needs Rust + wasm32-unknown-unknown)
     ./serve.sh     # then open http://localhost:8500
-    ./build.sh     # only after changing the engine (needs Rust + wasm32-unknown-unknown)
     cd engine && cargo test
 
 ## Rules used
