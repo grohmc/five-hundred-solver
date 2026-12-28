@@ -1,6 +1,6 @@
 // Card ids match engine/src/cards.rs: suit * 11 + rank - 4, joker 44.
 const SUITS = ['♠', '♣', '♦', '♥'];
-const SUIT_NAMES = ['Spades', 'Clubs', 'Diamonds', 'Hearts', 'No trump'];
+const SUIT_NAMES = ['Spades', 'Clubs', 'Diamonds', 'Hearts', 'NT'];
 const RANKS = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 const JOKER = 44;
 const NO_TRUMP = 4;
@@ -59,7 +59,7 @@ function buildInputs() {
   $('hand').append(joker);
 
   SUIT_NAMES.forEach((name, t) => {
-    const b = button(t < 4 ? SUITS[t] : 'No trump', () => change({ trump: t }), t === 2 || t === 3 ? 'red' : '');
+    const b = button(t < 4 ? SUITS[t] : 'NT', () => change({ trump: t }), t === 2 || t === 3 ? 'red' : '');
     b.setAttribute('aria-label', name);
     $('trump').append(b);
   });
@@ -168,7 +168,7 @@ function show({ tricks, alone, total, trump, called }) {
   const best = bids.reduce((a, b) => (b.mean > a.mean ? b : a));
   const average = tricks.reduce((sum, n, t) => sum + n * t, 0) / total;
   const defenders = tricks.reduce((sum, n, t) => sum + n * engine.defender_points(t), 0) / total;
-  const symbol = trump < 4 ? SUITS[trump] : ' no trump';
+  const symbol = trump < 4 ? SUITS[trump] : 'NT';
 
   $('title').textContent = `${SUIT_NAMES[trump]}, calling ${cardName(called)}`;
   $('summary').textContent = best.mean > 0
