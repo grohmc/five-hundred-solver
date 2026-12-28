@@ -7,7 +7,8 @@
 
 use crate::cards::{effective, Card};
 
-const TT_BITS: u32 = 18;
+/// About a million entries (32 MB). Smaller tables thrash on hands with many free discards.
+const TT_BITS: u32 = 20;
 const NO_MOVE: u8 = 255;
 
 #[derive(Clone, Copy)]
