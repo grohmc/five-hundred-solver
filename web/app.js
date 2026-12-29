@@ -4,7 +4,7 @@ const SUIT_NAMES = ['Spades', 'Clubs', 'Diamonds', 'Hearts', 'NT'];
 const RANKS = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 const JOKER = 52;
 const NO_TRUMP = 4;
-const GAMES = 10000;
+const [MIN_GAMES, MAX_GAMES] = [100, 100000]; // the slider in index.html runs over their log10, 2 to 5
 const PLAYERS = [4, 5];
 const $ = (id) => document.getElementById(id);
 
@@ -15,7 +15,7 @@ const cardName = (c) => (c === JOKER ? 'Joker' : rankName(c) + SUITS[suitOf(c)])
 // Four players leave out the 2s, 3s and black 4s.
 const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
-const state = { players: 4, hand: new Set(), trump: 3, called: null, ...load() };
+const state = { players: 4, games: 10000, hand: new Set(), trump: 3, called: null, ...load() };
 let workers = [];
 let engine;
 
@@ -29,6 +29,7 @@ function load() {
       s.hand = s.hand.map(convert);
       if (s.called !== null) s.called = convert(s.called);
     }
+    if (!(Number.isInteger(s.games) && s.games >= MIN_GAMES && s.games <= MAX_GAMES)) delete s.games; // use the default
     return { ...s, hand: new Set(s.hand) };
   } catch {
     return {};
@@ -77,6 +78,8 @@ function buildInputs() {
     b.dataset.players = players;
     $('players').append(b);
   }
+  $('games-slider').oninput = (e) => setGames(Number((10 ** e.target.value).toPrecision(2)));
+  $('games').onchange = (e) => setGames(Number(e.target.value.replace(/\D/g, '')) || state.games);
   $('settings-toggle').onclick = () => {
     $('settings').hidden = !$('settings').hidden;
     $('settings-toggle').setAttribute('aria-expanded', !$('settings').hidden);
@@ -92,6 +95,12 @@ function setPlayers(players) {
   const hand = new Set([...state.hand].filter((c) => exists(c, players)));
   const called = state.called !== null && exists(state.called, players) ? state.called : null;
   change({ players, hand, called });
+}
+
+function setGames(n) {
+  const games = Math.min(MAX_GAMES, Math.max(MIN_GAMES, n));
+  if (games === state.games) render(); // tidy up what was typed
+  else change({ games });
 }
 
 function toggle(c) {
@@ -132,6 +141,9 @@ function render() {
   }
   $('hand').classList.toggle('all-ranks', state.players === 5);
   for (const b of $('players').children) b.setAttribute('aria-pressed', Number(b.dataset.players) === state.players);
+  $('games').value = state.games.toLocaleString('en-US');
+  $('games-slider').value = Math.log10(state.games);
+  $('games-slider').setAttribute('aria-valuetext', `${$('games').value} games`);
   [...$('trump').children].forEach((b, t) => b.setAttribute('aria-pressed', t === state.trump));
   $('called').replaceChildren(new Option('Choose a card…', ''), ...callOptions().map((c) => new Option(cardName(c), c)));
   $('called').value = state.called ?? '';
@@ -150,8 +162,7 @@ function stop(message) {
 }
 
 function run() {
-  const { players, trump, called } = state;
-  const total = GAMES;
+  const { players, trump, called, games: total } = state;
   const hand = [...state.hand];
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
   const count = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));

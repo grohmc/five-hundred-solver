@@ -18,9 +18,9 @@ h2 span { color: var(--muted); font-weight: 400; }
 h3 { font-size: 14px; margin: 20px 0 8px; }
 section { margin-bottom: 22px; }
 .head { display: flex; justify-content: space-between; align-items: baseline; }
-button, select { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; touch-action: manipulation; }
+button, select, input { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; touch-action: manipulation; }
 button { cursor: pointer; }
-button:focus-visible, select:focus-visible { outline: 2px solid var(--bar); outline-offset: 2px; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--bar); outline-offset: 2px; }
 button:disabled { opacity: .35; cursor: default; }
 .link { background: none; border: 0; min-height: 0; padding: 4px; color: var(--muted); text-decoration: underline; }
 .icon { display: grid; place-items: center; width: 44px; margin-right: -10px; background: none; border: 0; color: var(--muted); }
@@ -28,6 +28,10 @@ button:disabled { opacity: .35; cursor: default; }
 .icon svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 4; }
 .head:has(h1) { align-items: center; margin-bottom: 8px; }
 .pane { padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.pane .choices + h2 { margin-top: 16px; }
+.amount { display: flex; gap: 14px; align-items: center; }
+.amount [type="range"] { flex: 1; min-width: 0; margin: 0; accent-color: var(--accent); }
+.amount [type="text"] { width: 96px; padding: 0 10px; text-align: right; font-variant-numeric: tabular-nums; }
 .cards { display: grid; gap: 6px; }
 .suit { display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; }
 .all-ranks .suit { grid-template-columns: repeat(13, 1fr); }
