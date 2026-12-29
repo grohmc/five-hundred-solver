@@ -12,6 +12,7 @@ const suitOf = (c) => Math.floor(c / 13);
 const rankOf = (c) => c % 13 + 2;
 const rankName = (c) => RANKS[rankOf(c)] ?? String(rankOf(c));
 const cardName = (c) => (c === JOKER ? 'Joker' : rankName(c) + SUITS[suitOf(c)]);
+const cardFace = (c) => `${rankName(c)}<small>${SUITS[suitOf(c)]}</small>`; // suit below the rank
 // Four players leave out the 2s, 3s and black 4s.
 const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
@@ -59,7 +60,7 @@ function buildInputs() {
     const row = document.createElement('div');
     row.className = 'suit';
     for (let c = s * 13 + 12; c >= s * 13; c--) {
-      const b = button(`${rankName(c)}<small>${SUITS[s]}</small>`, () => toggle(c), s > 1 ? 'red' : '');
+      const b = button(cardFace(c), () => toggle(c), s > 1 ? 'red' : '');
       b.setAttribute('aria-label', cardName(c));
       cardButtons.set(c, b);
       row.append(b);
@@ -172,7 +173,8 @@ function render() {
   callButtons.forEach((b, i) => {
     const c = likely[i];
     b.dataset.card = c;
-    b.textContent = cardName(c);
+    b.innerHTML = cardFace(c);
+    b.setAttribute('aria-label', cardName(c));
     b.className = suitOf(c) > 1 ? 'red' : '';
     b.setAttribute('aria-pressed', c === state.called);
   });
