@@ -139,18 +139,62 @@ function change(patch) {
   render();
 }
 
-/** Cards not in hand, most likely calls first: trumps from the top, then aces, then the rest. */
-function callOptions() {
+/**
+ * How promising a call looks for the current hand: rules of thumb, not simulated.
+ * Only the order of the scores matters.
+ */
+function callScore(c) {
   const t = state.trump;
-  const value = (c) => {
-    if (c === JOKER) return 1000;
-    const [s, r] = [suitOf(c), rankOf(c)];
-    if (t < NO_TRUMP && r === 11 && s === t) return 900;
-    if (t < NO_TRUMP && r === 11 && s === (t ^ 1)) return 800;
-    if (r === 14) return (s === t ? 700 : 600) + s;
-    return (s === t ? 300 : 0) + r * 4 + s;
-  };
-  return [...cardButtons.keys()].filter((c) => exists(c, state.players) && !state.hand.has(c)).sort((a, b) => value(b) - value(a));
+  if (c === JOKER) return 2000;
+  const isLeft = (x) => t < NO_TRUMP && x !== JOKER && rankOf(x) === 11 && suitOf(x) === (t ^ 1);
+  const isTrump = (x) => t < NO_TRUMP && (x === JOKER || suitOf(x) === t || isLeft(x));
+  const [s, r] = [suitOf(c), rankOf(c)];
+  const hand = [...state.hand];
+
+  if (isTrump(c)) {
+    if (r === 11) return isLeft(c) ? 950 : 1000;
+    // With long trumps the defenders have few left, so side cards matter more.
+    const long = hand.filter(isTrump).length >= 7;
+    if (r === 14) return long ? 780 : 900;
+    return r * 50 - (long ? 100 : 0);
+  }
+
+  // The cards held in this suit; the left bower isn't one of them.
+  const held = hand.filter((x) => x !== JOKER && suitOf(x) === s && !isLeft(x)).map(rankOf);
+  const n = held.length;
+  const below = held.filter((x) => x < r).length;
+  // Whether every higher card in the suit is held, so the call can't be beaten in its suit.
+  let top = true;
+  for (let x = r + 1; x <= 14; x++) if (!held.includes(x) && !isLeft(s * 13 + x - 2)) top = false;
+
+  if (t === NO_TRUMP) {
+    if (!top) return r * 8 + below * 10;
+    if (!below) return r === 14 ? 500 : 300; // nothing in hand for it to help
+    let run = 0; // cards directly under the call, which it turns into winners
+    while (held.includes(r - 1 - run)) run++;
+    return 600 + 40 * (below + run) - 15 * (14 - r);
+  }
+
+  // Ties go to the suit with more cards.
+  if (r === 14) {
+    if (!n && hand.length === 10) return 500; // void, so it could be trumped anyway
+    if (held.includes(13)) return 850 + n;
+    return (held.includes(12) && n > 1 ? 800 : 700) + n;
+  }
+  if (top && below) return ({ 13: 750, 12: 660 }[r] ?? 420) + n;
+  // Kings and queens that pair up, or a king over low cards, still beat the lowest trumps.
+  if (r === 13 && n) return (held.includes(12) && n > 1 ? 470 : 360) + n;
+  if (r === 12 && held.includes(13) && n > 1) return 440 + n;
+  return r * 8 + n;
+}
+
+/** Cards not in hand, most likely calls first. */
+function callOptions() {
+  return [...cardButtons.keys()]
+    .filter((c) => exists(c, state.players) && !state.hand.has(c))
+    .map((c) => [callScore(c), c])
+    .sort(([a, c], [b, d]) => b - a || rankOf(d) - rankOf(c) || d - c)
+    .map(([, c]) => c);
 }
 
 function render() {
