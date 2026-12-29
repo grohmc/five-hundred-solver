@@ -52,6 +52,8 @@ function button(html, onclick, className = '') {
 // --- Inputs ---
 
 const cardButtons = new Map();
+const LIKELY_CALLS = 8; // calls with their own button, one row in style.css; the rest are in the dropdown
+const callButtons = [];
 function buildInputs() {
   for (let s = 0; s < 4; s++) {
     const row = document.createElement('div');
@@ -92,7 +94,12 @@ function buildInputs() {
     $('settings-toggle').focus();
     showSettings(false);
   });
-  $('called').onchange = (e) => change({ called: e.target.value === '' ? null : Number(e.target.value) });
+  for (let i = 0; i < LIKELY_CALLS; i++) {
+    const b = button('', () => change({ called: Number(b.dataset.card) })); // render() puts a card on it
+    callButtons.push(b);
+    $('other-call').before(b);
+  }
+  $('other-call').onchange = (e) => change({ called: e.target.value === '' ? null : Number(e.target.value) });
   $('clear').onclick = () => change({ hand: new Set(), called: null });
   $('run').onclick = () => (workers.length ? stop('Stopped.') : run());
 }
@@ -159,8 +166,20 @@ function render() {
   $('games-slider').value = Math.log10(state.games);
   $('games-slider').setAttribute('aria-valuetext', `${$('games').value} games`);
   [...$('trump').children].forEach((b, t) => b.setAttribute('aria-pressed', t === state.trump));
-  $('called').replaceChildren(new Option('Choose a card…', ''), ...callOptions().map((c) => new Option(cardName(c), c)));
-  $('called').value = state.called ?? '';
+  const calls = callOptions();
+  // Only some house rules allow calling the joker, so it's left to the dropdown.
+  const likely = calls.filter((c) => c !== JOKER).slice(0, LIKELY_CALLS);
+  callButtons.forEach((b, i) => {
+    const c = likely[i];
+    b.dataset.card = c;
+    b.textContent = cardName(c);
+    b.className = suitOf(c) > 1 ? 'red' : '';
+    b.setAttribute('aria-pressed', c === state.called);
+  });
+  const others = calls.filter((c) => !likely.includes(c));
+  $('other-call').replaceChildren(new Option('Other…', ''), ...others.map((c) => new Option(cardName(c), c)));
+  $('other-call').value = others.includes(state.called) ? state.called : '';
+  $('other-call').classList.toggle('chosen', $('other-call').value !== '');
   $('run').disabled = !full || state.called === null;
   $('run').textContent = 'Simulate';
 }

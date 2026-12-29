@@ -41,9 +41,10 @@
   </section>
 
   <section>
-    <h2>Card you'll call</h2>
-    <label class="visually-hidden" for="called">Card you'll call</label>
-    <select id="called"></select>
+    <h2 id="call-label">Card you'll call</h2>
+    <div id="calls" class="choices" role="group" aria-labelledby="call-label">
+      <select id="other-call" aria-label="Other card to call"></select>
+    </div>
   </section>
 
   <button id="run" class="primary">Simulate</button>
