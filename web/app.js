@@ -80,13 +80,27 @@ function buildInputs() {
   }
   $('games-slider').oninput = (e) => setGames(Number((10 ** e.target.value).toPrecision(2)));
   $('games').onchange = (e) => setGames(Number(e.target.value.replace(/\D/g, '')) || state.games);
-  $('settings-toggle').onclick = () => {
-    $('settings').hidden = !$('settings').hidden;
-    $('settings-toggle').setAttribute('aria-expanded', !$('settings').hidden);
+  $('settings-toggle').onclick = () => showSettings($('settings').hidden);
+  // Clicking, tapping or tabbing to anything else closes the settings, as does Escape.
+  const outside = (e) => {
+    if (!$('settings').contains(e.target) && !$('settings-toggle').contains(e.target)) showSettings(false);
   };
+  document.addEventListener('pointerdown', outside);
+  document.addEventListener('focusin', outside);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || $('settings').hidden) return;
+    $('settings-toggle').focus();
+    showSettings(false);
+  });
   $('called').onchange = (e) => change({ called: e.target.value === '' ? null : Number(e.target.value) });
   $('clear').onclick = () => change({ hand: new Set(), called: null });
   $('run').onclick = () => (workers.length ? stop('Stopped.') : run());
+}
+
+function showSettings(open) {
+  if (!open && $('settings').contains(document.activeElement)) document.activeElement.blur(); // keep a number still being typed
+  $('settings').hidden = !open;
+  $('settings-toggle').setAttribute('aria-expanded', open);
 }
 
 /** Change the deck, dropping any chosen cards it doesn't have. */
