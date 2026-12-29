@@ -1,6 +1,6 @@
 //! Random deals.
 
-use crate::cards::{deck, exists, Card, NO_TRUMP};
+use crate::cards::{deck, exists, Card, MAX_PLAYERS, NO_TRUMP};
 use crate::discard::choose;
 use crate::solver::Solver;
 
@@ -29,26 +29,22 @@ impl Rng {
 }
 
 pub struct Deal {
-    /// Seats 1, 2 and 3, clockwise from the bidder.
-    pub others: [Vec<Card>; 3],
+    /// Seats 1, 2 and so on, clockwise from the bidder.
+    pub others: Vec<Vec<Card>>,
     pub rest: Vec<Card>,
 }
 
 /// Deal every card not in `known`: ten to each other seat, the remainder left over.
-pub fn deal(known: &[Card], rng: &mut Rng) -> Deal {
-    let mut d: Vec<Card> = deck().into_iter().filter(|c| !known.contains(c)).collect();
+pub fn deal(known: &[Card], players: usize, rng: &mut Rng) -> Deal {
+    let mut d: Vec<Card> = deck(players).into_iter().filter(|c| !known.contains(c)).collect();
     rng.shuffle(&mut d);
-    let rest = d.split_off(30);
-    Deal { others: std::array::from_fn(|i| d[i * 10..i * 10 + 10].to_vec()), rest }
+    let rest = d.split_off((players - 1) * 10);
+    Deal { others: d.chunks(10).map(<[Card]>::to_vec).collect(), rest }
 }
 
 /// Which seats play for the bidder: seat 0 plus whoever holds the called card.
-pub fn sides(others: &[Vec<Card>; 3], called: Card) -> [bool; 4] {
-    let mut att = [true, false, false, false];
-    for (i, h) in others.iter().enumerate() {
-        att[i + 1] = h.contains(&called);
-    }
-    att
+pub fn sides(others: &[Vec<Card>], called: Card) -> Vec<bool> {
+    std::iter::once(true).chain(others.iter().map(|h| h.contains(&called))).collect()
 }
 
 pub struct Outcome {
@@ -58,26 +54,27 @@ pub struct Outcome {
 }
 
 /// A hand is playable if it has ten different real cards and calls one it lacks.
-pub fn valid(hand: &[Card], trump: usize, called: Card) -> bool {
-    hand.len() == 10
+pub fn valid(hand: &[Card], players: usize, trump: usize, called: Card) -> bool {
+    (4..=MAX_PLAYERS).contains(&players)
+        && hand.len() == 10
         && trump <= NO_TRUMP
-        && exists(called)
+        && exists(called, players)
         && !hand.contains(&called)
-        && hand.iter().enumerate().all(|(i, &c)| exists(c) && !hand[..i].contains(&c))
+        && hand.iter().enumerate().all(|(i, &c)| exists(c, players) && !hand[..i].contains(&c))
 }
 
 /// Play game number `index` of a run. The result depends only on the arguments,
 /// so games can be split between threads in any way. The bidder leads.
-pub fn play(sv: &mut Solver, hand: &[Card], trump: usize, called: Card, seed: u32, index: u32) -> Outcome {
+pub fn play(sv: &mut Solver, hand: &[Card], players: usize, trump: usize, called: Card, seed: u32, index: u32) -> Outcome {
     let mut rng = Rng::new((seed as u64) << 32 | index as u64);
-    let Deal { others, rest: kitty } = deal(hand, &mut rng);
+    let Deal { others, rest: kitty } = deal(hand, players, &mut rng);
     let mut all = hand.to_vec();
     all.extend(&kitty);
     let alone = kitty.contains(&called);
     let kept = choose(&all, trump, (!alone).then_some(called));
     let att = sides(&others, called);
-    let [a, b, c] = others;
-    Outcome { tricks: sv.solve(&[kept, a, b, c], trump, 0, att), alone }
+    let hands: Vec<_> = std::iter::once(kept).chain(others).collect();
+    Outcome { tricks: sv.solve(&hands, trump, 0, &att), alone }
 }
 
 #[cfg(test)]
@@ -89,12 +86,16 @@ mod tests {
 
     #[test]
     fn deals_are_complete() {
-        let known: Vec<Card> = deck()[..10].to_vec();
-        let d = deal(&known, &mut Rng::new(3));
-        assert_eq!(d.rest.len(), 3);
-        let mut all: Vec<Card> = known.into_iter().chain(d.rest).chain(d.others.into_iter().flatten()).collect();
-        all.sort();
-        assert_eq!(all, deck());
+        for players in [4, 5] {
+            let known: Vec<Card> = deck(players)[..10].to_vec();
+            let d = deal(&known, players, &mut Rng::new(3));
+            assert_eq!(d.rest.len(), 3);
+            assert_eq!(d.others.len(), players - 1);
+            assert!(d.others.iter().all(|h| h.len() == 10));
+            let mut all: Vec<Card> = known.into_iter().chain(d.rest).chain(d.others.into_iter().flatten()).collect();
+            all.sort();
+            assert_eq!(all, deck(players));
+        }
     }
 
     #[test]
@@ -104,7 +105,7 @@ mod tests {
         hand.extend([14, 13, 12, 10, 9, 8, 7].map(|r| card(3, r)));
         let mut sv = Solver::new();
         for i in 0..50 {
-            assert_eq!(play(&mut sv, &hand, 3, card(0, 14), 1, i).tricks, 10);
+            assert_eq!(play(&mut sv, &hand, 4 + i as usize % 2, 3, card(0, 14), 1, i).tricks, 10);
         }
     }
 
@@ -114,27 +115,32 @@ mod tests {
         let hand: Vec<Card> = (5..=14).map(|r| card(0, r)).collect();
         let mut sv = Solver::new();
         for i in 0..50 {
-            assert_eq!(play(&mut sv, &hand, NO_TRUMP, JOKER, 1, i).tricks, 10);
+            assert_eq!(play(&mut sv, &hand, 4, NO_TRUMP, JOKER, 1, i).tricks, 10);
         }
         assert!(sv.nodes < 5000, "{} nodes", sv.nodes);
     }
 
     #[test]
     fn called_card_is_in_the_kitty_one_time_in_eleven() {
-        let hand: Vec<Card> = deck()[..10].to_vec();
+        let hand: Vec<Card> = deck(4)[..10].to_vec();
         let mut rng = Rng::new(5);
-        let n = (0..20000).filter(|_| deal(&hand, &mut rng).rest.contains(&JOKER)).count();
+        let n = (0..20000).filter(|_| deal(&hand, 4, &mut rng).rest.contains(&JOKER)).count();
         assert!((1700..1940).contains(&n), "{n}");
     }
 
     #[test]
     fn rejects_bad_input() {
-        let hand: Vec<Card> = deck()[..10].to_vec();
-        assert!(valid(&hand, 0, JOKER));
-        assert!(!valid(&hand, 0, hand[0]));
-        assert!(!valid(&hand[..9], 0, JOKER));
+        let hand: Vec<Card> = deck(4)[..10].to_vec();
+        assert!(valid(&hand, 4, 0, JOKER));
+        assert!(!valid(&hand, 4, 0, hand[0]));
+        assert!(!valid(&hand[..9], 4, 0, JOKER));
+        // The 2 of spades is only in the five-player deck.
+        assert!(!valid(&hand, 4, 0, card(0, 2)));
+        assert!(!valid(&hand, 3, 0, JOKER) && !valid(&hand, 6, 0, JOKER));
+        let low = deck(5)[..10].to_vec();
+        assert!(valid(&low, 5, 0, JOKER) && !valid(&low, 4, 0, JOKER));
         let mut dup = hand.clone();
         dup[0] = dup[1];
-        assert!(!valid(&dup, 0, JOKER));
+        assert!(!valid(&dup, 4, 0, JOKER));
     }
 }

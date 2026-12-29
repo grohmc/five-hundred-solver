@@ -1,5 +1,5 @@
 //! Fit the discard weights: `cargo run --release --example tune -- suit 200`
-//! or `-- nt 60` (mode, then number of hands; each takes about a minute).
+//! or `-- nt 60` (mode, then number of hands, then players if not 4).
 //!
 //! For random biddable hands and kitties, every sensible discard is solved
 //! over the same random layouts. A least-squares fit of the results gives the
@@ -9,9 +9,9 @@ use five_hundred::{cards::*, discard::*, sim::*, solver::Solver};
 struct Row { f: [f64; FEATURES], fit: f64, check: f64 }
 const WORLDS: usize = 40;
 
-fn biddable(rng: &mut Rng, nt: bool) -> (Vec<Card>, usize, Card) {
+fn biddable(rng: &mut Rng, players: usize, nt: bool) -> (Vec<Card>, usize, Card) {
     loop {
-        let mut d = deck();
+        let mut d = deck(players);
         rng.shuffle(&mut d);
         let h = d[..10].to_vec();
         let aces: Vec<Card> = (0..4).map(|s| card(s, 14)).filter(|c| !h.contains(c)).collect();
@@ -31,20 +31,20 @@ fn biddable(rng: &mut Rng, nt: bool) -> (Vec<Card>, usize, Card) {
     }
 }
 
-fn group(seed: u64, nt: bool, sv: &mut Solver) -> Vec<Row> {
+fn group(seed: u64, players: usize, nt: bool, sv: &mut Solver) -> Vec<Row> {
     let mut rng = Rng::new(seed);
-    let (hand, trump, called) = biddable(&mut rng, nt);
-    let d = deal(&hand, &mut rng);
+    let (hand, trump, called) = biddable(&mut rng, players, nt);
+    let d = deal(&hand, players, &mut rng);
     let mut all = hand;
     all.extend(&d.rest);
     let pc = (!all.contains(&called)).then_some(called);
-    let worlds: Vec<_> = (0..WORLDS).map(|_| deal(&all, &mut rng).others).collect();
+    let worlds: Vec<_> = (0..WORLDS).map(|_| deal(&all, players, &mut rng).others).collect();
     candidates(&all, trump).into_iter().map(|kept| {
         let f = features(&kept, trump, pc);
         let mut sum = [0.0; 2];
         for (i, o) in worlds.iter().enumerate() {
-            let hands = [kept.clone(), o[0].clone(), o[1].clone(), o[2].clone()];
-            sum[i % 2] += sv.solve(&hands, trump, 0, sides(o, called)) as f64;
+            let hands: Vec<_> = std::iter::once(&kept).chain(o).cloned().collect();
+            sum[i % 2] += sv.solve(&hands, trump, 0, &sides(o, called)) as f64;
         }
         Row { f, fit: sum[0] / (WORLDS / 2) as f64, check: sum[1] / (WORLDS / 2) as f64 }
     }).collect()
@@ -77,11 +77,12 @@ fn regress(gs: &[Vec<Row>]) -> [f64; FEATURES] {
 fn main() {
     let mode = std::env::args().nth(1).unwrap_or("suit".into());
     let groups: u64 = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(if mode == "nt" { 60 } else { 200 });
+    let players = std::env::args().nth(3).map_or(4, |s| s.parse().unwrap());
     for nt in [mode == "nt"] {
         let gs: Vec<Vec<Row>> = std::thread::scope(|sc| {
             let hs: Vec<_> = (0..8u64).map(|t| sc.spawn(move || {
                 let mut sv = Solver::new();
-                (0..groups / 8).map(|i| group((i * 8 + t) * 7919 + 13, nt, &mut sv)).collect::<Vec<_>>()
+                (0..groups / 8).map(|i| group((i * 8 + t) * 7919 + 13, players, nt, &mut sv)).collect::<Vec<_>>()
             })).collect();
             hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
         });
@@ -98,7 +99,7 @@ fn main() {
             avg += g.iter().map(|r| r.check).sum::<f64>() / g.len() as f64;
         }
         let n = (gs.len() - half) as f64;
-        println!("nt={nt}: mean tricks: rule {:.3}, best of 20 samples {:.3}, random sensible {:.3}", rule / n, sampled / n, avg / n);
+        println!("{players} players, nt={nt}: mean tricks: rule {:.3}, best of 20 samples {:.3}, random sensible {:.3}", rule / n, sampled / n, avg / n);
         println!("{:.3?}", regress(&gs));
     }
 }

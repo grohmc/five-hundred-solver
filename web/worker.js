@@ -1,7 +1,7 @@
 // Plays a share of the games: indices from, from + step, ... below total.
 let engine;
 
-onmessage = async ({ data: { hand, trump, called, seed, from, step, total } }) => {
+onmessage = async ({ data: { hand, players, trump, called, seed, from, step, total } }) => {
   try {
     if (!engine) {
       const bytes = await (await fetch('engine.wasm')).arrayBuffer();
@@ -11,7 +11,7 @@ onmessage = async ({ data: { hand, trump, called, seed, from, step, total } }) =
     let batch = [];
     let sent = performance.now();
     for (let i = from; i < total; i += step) {
-      const r = engine.play_game(trump, called, seed, i);
+      const r = engine.play_game(players, trump, called, seed, i);
       if (r < 0) throw new Error('The engine rejected this hand.');
       batch.push(r);
       if (performance.now() - sent > 100) {

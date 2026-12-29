@@ -1,6 +1,7 @@
-//! Solve times on random deals: `cargo run --release --example bench`.
+//! Solve times on random deals: `cargo run --release --example bench`, or `-- 5` for five players.
 use five_hundred::{cards::*, sim::*, solver::Solver};
 fn main() {
+    let players = std::env::args().nth(1).map_or(4, |s| s.parse().unwrap());
     std::thread::scope(|sc| {
         for (name, trump, call) in [("suit", 3, card(0, 14)), ("nt, holding joker", 4, card(0, 14)), ("nt, calling joker", 4, JOKER)] {
             sc.spawn(move || {
@@ -8,13 +9,13 @@ fn main() {
                 let mut ms: Vec<f64> = vec![];
                 let mut alone = (0.0, 0);
                 while ms.len() < 150 {
-                    let mut d = deck();
+                    let mut d = deck(players);
                     d.retain(|&c| c != call && c != JOKER);
                     rng.shuffle(&mut d);
                     let mut hand = d[..10].to_vec();
                     if call != JOKER { hand[0] = JOKER; }
                     let t = std::time::Instant::now();
-                    let o = play(&mut sv, &hand, trump, call, 1, ms.len() as u32);
+                    let o = play(&mut sv, &hand, players, trump, call, 1, ms.len() as u32);
                     let e = t.elapsed().as_secs_f64() * 1e3;
                     if o.alone { alone.0 += e; alone.1 += 1; }
                     ms.push(e);

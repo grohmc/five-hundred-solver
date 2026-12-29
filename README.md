@@ -10,6 +10,8 @@ and shows how many tricks you take and the expected points for each bid.
 ## Rules used
 
 - 4 players, 43 cards: red 4s and all 5s to aces, plus one joker. The kitty has 3 cards.
+- 5 players (choose it under the cog), 53 cards: the 2s, 3s and black 4s come back in.
+  Everyone still gets ten cards, with 3 in the kitty.
 - The bidder picks up the kitty, buries three and leads the first trick.
 - Whoever holds the called card is the partner. If it was in the kitty, the bidder plays alone.
 - No trump: the joker beats everything, can only be played when out of the suit led,

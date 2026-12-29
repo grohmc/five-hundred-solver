@@ -1,25 +1,35 @@
-// Card ids match engine/src/cards.rs: suit * 11 + rank - 4, joker 44.
+// Card ids match engine/src/cards.rs: suit * 13 + rank - 2, joker 52.
 const SUITS = ['♠', '♣', '♦', '♥'];
 const SUIT_NAMES = ['Spades', 'Clubs', 'Diamonds', 'Hearts', 'NT'];
 const RANKS = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
-const JOKER = 44;
+const JOKER = 52;
 const NO_TRUMP = 4;
 const GAMES = 10000;
+const PLAYERS = [4, 5];
 const $ = (id) => document.getElementById(id);
 
-const suitOf = (c) => Math.floor(c / 11);
-const rankName = (c) => RANKS[c % 11 + 4] ?? String(c % 11 + 4);
+const suitOf = (c) => Math.floor(c / 13);
+const rankOf = (c) => c % 13 + 2;
+const rankName = (c) => RANKS[rankOf(c)] ?? String(rankOf(c));
 const cardName = (c) => (c === JOKER ? 'Joker' : rankName(c) + SUITS[suitOf(c)]);
-const exists = (c) => c !== 0 && c !== 11; // no black fours
+// Four players leave out the 2s, 3s and black 4s.
+const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
-const state = { hand: new Set(), trump: 3, called: null, ...load() };
+const state = { players: 4, hand: new Set(), trump: 3, called: null, ...load() };
 let workers = [];
 let engine;
 
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem('five-hundred'));
-    return s ? { ...s, hand: new Set(s.hand) } : {};
+    if (!s) return {};
+    if (!s.players) {
+      // Saved before five-player support, when ids were suit * 11 + rank - 4 and the joker was 44.
+      const convert = (c) => (c === 44 ? JOKER : Math.floor(c / 11) * 13 + c % 11 + 2);
+      s.hand = s.hand.map(convert);
+      if (s.called !== null) s.called = convert(s.called);
+    }
+    return { ...s, hand: new Set(s.hand) };
   } catch {
     return {};
   }
@@ -45,8 +55,7 @@ function buildInputs() {
   for (let s = 0; s < 4; s++) {
     const row = document.createElement('div');
     row.className = 'suit';
-    for (let c = s * 11 + 10; c >= s * 11; c--) {
-      if (!exists(c)) continue;
+    for (let c = s * 13 + 12; c >= s * 13; c--) {
       const b = button(`${rankName(c)}<small>${SUITS[s]}</small>`, () => toggle(c), s > 1 ? 'red' : '');
       b.setAttribute('aria-label', cardName(c));
       cardButtons.set(c, b);
@@ -63,9 +72,26 @@ function buildInputs() {
     b.setAttribute('aria-label', name);
     $('trump').append(b);
   });
+  for (const players of PLAYERS) {
+    const b = button(`${players} players`, () => setPlayers(players));
+    b.dataset.players = players;
+    $('players').append(b);
+  }
+  $('settings-toggle').onclick = () => {
+    $('settings').hidden = !$('settings').hidden;
+    $('settings-toggle').setAttribute('aria-expanded', !$('settings').hidden);
+  };
   $('called').onchange = (e) => change({ called: e.target.value === '' ? null : Number(e.target.value) });
   $('clear').onclick = () => change({ hand: new Set(), called: null });
   $('run').onclick = () => (workers.length ? stop('Stopped.') : run());
+}
+
+/** Change the deck, dropping any chosen cards it doesn't have. */
+function setPlayers(players) {
+  if (players === state.players) return;
+  const hand = new Set([...state.hand].filter((c) => exists(c, players)));
+  const called = state.called !== null && exists(state.called, players) ? state.called : null;
+  change({ players, hand, called });
 }
 
 function toggle(c) {
@@ -87,13 +113,13 @@ function callOptions() {
   const t = state.trump;
   const value = (c) => {
     if (c === JOKER) return 1000;
-    const [s, r] = [suitOf(c), c % 11 + 4];
+    const [s, r] = [suitOf(c), rankOf(c)];
     if (t < NO_TRUMP && r === 11 && s === t) return 900;
     if (t < NO_TRUMP && r === 11 && s === (t ^ 1)) return 800;
     if (r === 14) return (s === t ? 700 : 600) + s;
     return (s === t ? 300 : 0) + r * 4 + s;
   };
-  return [...cardButtons.keys()].filter((c) => !state.hand.has(c)).sort((a, b) => value(b) - value(a));
+  return [...cardButtons.keys()].filter((c) => exists(c, state.players) && !state.hand.has(c)).sort((a, b) => value(b) - value(a));
 }
 
 function render() {
@@ -102,7 +128,10 @@ function render() {
   for (const [c, b] of cardButtons) {
     b.setAttribute('aria-pressed', state.hand.has(c));
     b.disabled = full && !state.hand.has(c);
+    b.hidden = !exists(c, state.players);
   }
+  $('hand').classList.toggle('all-ranks', state.players === 5);
+  for (const b of $('players').children) b.setAttribute('aria-pressed', Number(b.dataset.players) === state.players);
   [...$('trump').children].forEach((b, t) => b.setAttribute('aria-pressed', t === state.trump));
   $('called').replaceChildren(new Option('Choose a card…', ''), ...callOptions().map((c) => new Option(cardName(c), c)));
   $('called').value = state.called ?? '';
@@ -121,7 +150,7 @@ function stop(message) {
 }
 
 function run() {
-  const { trump, called } = state;
+  const { players, trump, called } = state;
   const total = GAMES;
   const hand = [...state.hand];
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -150,10 +179,10 @@ function run() {
       if (data.done && --running === 0) {
         stop(`${total.toLocaleString()} games in ${((performance.now() - started) / 1000).toFixed(1)} s`);
         $('progress').hidden = false; // leave the full bar up until something changes
-        show({ tricks, alone, total, trump, called });
+        show({ tricks, alone, total, players, trump, called });
       }
     };
-    w.postMessage({ hand, trump, called, seed, from, step: count, total });
+    w.postMessage({ hand, players, trump, called, seed, from, step: count, total });
     return w;
   });
 }
@@ -163,7 +192,7 @@ function run() {
 const pct = (x) => (x > 0 && x < 0.01 ? '<1%' : x < 1 && x > 0.99 ? '>99%' : `${Math.round(x * 100)}%`);
 const signed = (x) => (Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '') + Math.abs(Math.round(x));
 
-function show({ tricks, alone, total, trump, called }) {
+function show({ tricks, alone, total, players, trump, called }) {
   const bids = [6, 7, 8, 9, 10].map((bid) => {
     const points = tricks.map((_, t) => engine.score(trump, bid, t) - engine.defender_points(t));
     const mean = tricks.reduce((sum, n, t) => sum + n * points[t], 0) / total;
@@ -176,7 +205,7 @@ function show({ tricks, alone, total, trump, called }) {
   const defenders = tricks.reduce((sum, n, t) => sum + n * engine.defender_points(t), 0) / total;
   const symbol = trump < 4 ? SUITS[trump] : 'NT';
 
-  $('title').textContent = `${SUIT_NAMES[trump]}, calling ${cardName(called)}`;
+  $('title').textContent = `${players} players: ${SUIT_NAMES[trump]}, calling ${cardName(called)}`;
   $('summary').textContent = best.mean > 0
     ? `Best bid: ${best.bid}${symbol}, worth ${signed(best.mean)} net points on average. You take ${average.toFixed(1)} tricks on average.`
     : `Every bid has a net loss on average. You take ${average.toFixed(1)} tricks on average.`;
@@ -190,7 +219,7 @@ function show({ tricks, alone, total, trump, called }) {
   }));
   $('note').textContent = `Net points are yours minus the defenders’, who get 10 per trick (${defenders.toFixed(1)} on average here). `
     + `Your called card was in the kitty in ${pct(alone / total)} of games, and you played those alone. `
-    + 'The ± is the 95% margin from the number of games. All four players play perfectly with every hand visible, so real games will vary.';
+    + `The ± is the 95% margin from the number of games. All ${players} players play perfectly with every hand visible, so real games will vary.`;
   chart(tricks, total);
   $('results').hidden = false;
   $('results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });

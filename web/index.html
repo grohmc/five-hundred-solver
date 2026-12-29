@@ -14,7 +14,17 @@
 </head>
 <body>
 <main>
-  <h1>Five Hundred Solver</h1>
+  <div class="head">
+    <h1>Five Hundred Solver</h1>
+    <button id="settings-toggle" class="icon" aria-label="Settings" aria-expanded="false" aria-controls="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.5"/><path d="M12 6V2M12 18v4M6 12H2M18 12h4M7.8 7.8 4.9 4.9M16.2 16.2l2.9 2.9M7.8 16.2l-2.9 2.9M16.2 7.8l2.9-2.9"/></svg>
+    </button>
+  </div>
+
+  <section id="settings" class="pane" aria-label="Settings" hidden>
+    <h2 id="players-label">Players</h2>
+    <div id="players" class="choices" role="group" aria-labelledby="players-label"></div>
+  </section>
 
   <section>
     <div class="head"><h2>Your hand <span id="count"></span></h2><button id="clear" class="link">Clear</button></div>

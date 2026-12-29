@@ -68,7 +68,7 @@ pub fn features(kept: &[Card], trump: usize, partner_card: Option<Card>) -> [f64
         let n = v.len();
         let has = |r: u8| v.contains(&r);
         let ours = |r: u8| has(r) || called == Some((s, r));
-        let (ace, king, queen) = (10, 9, 8);
+        let (ace, king, queen) = (12, 11, 10);
         let mut add = |i: usize, on: bool| f[i] += on as u8 as f64;
         add(1, has(ace));
         add(2, has(king) && ours(ace));
@@ -84,7 +84,7 @@ pub fn features(kept: &[Card], trump: usize, partner_card: Option<Card>) -> [f64
         add(12, called.map(|c| c.0) == Some(s) && n == 0);
         add(13, called.map(|c| c.0) == Some(s) && n == 1);
         f[14] += (n * n) as f64 / 10.0;
-        f[15] += v.iter().map(|&r| r as f64).sum::<f64>() / 10.0;
+        f[15] += v.iter().map(|&r| r as f64 - 2.0).sum::<f64>() / 10.0;
     }
     f
 }
