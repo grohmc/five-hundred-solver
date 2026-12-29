@@ -17,7 +17,7 @@ const cardFace = (c) => `${rankName(c)}<small>${SUITS[suitOf(c)]}</small>`; // s
 // Four players leave out the 2s, 3s and black 4s.
 const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
-const state = { players: 4, games: 10000, hand: new Set(), trump: 3, called: null, fixed: false, ...load() };
+const state = { players: 4, games: 10000, hand: new Set(), trump: null, called: null, fixed: false, ...load() };
 let workers = [];
 let engine;
 
@@ -103,7 +103,7 @@ function buildInputs() {
     $('other-call').before(b);
   }
   $('other-call').onchange = (e) => change({ called: e.target.value === '' ? null : Number(e.target.value) });
-  $('clear').onclick = () => change({ hand: new Set(), called: null });
+  $('clear').onclick = () => change({ hand: new Set(), trump: null, called: null });
   $('run').onclick = () => (workers.length ? stop('Stopped.') : run());
 }
 
@@ -141,12 +141,25 @@ function change(patch) {
   render();
 }
 
+/** The suit with the most trumps in hand, counting the left bower. Ties go to the higher cards, then the higher suit. Spades if there are none. */
+function longestSuit() {
+  const score = (t) => [...state.hand].reduce((sum, c) => {
+    if (c === JOKER) return sum; // a trump in every suit
+    if (rankOf(c) === 11 && suitOf(c) >> 1 === t >> 1) return sum + 1000 + (suitOf(c) === t ? 16 : 15);
+    return suitOf(c) === t ? sum + 1000 + rankOf(c) : sum;
+  }, 0);
+  return [0, 1, 2, 3].reduce((best, t) => (score(t) && score(t) >= score(best) ? t : best));
+}
+
+/** The trump: the one picked, or the longest suit until one is. */
+const currentTrump = () => state.trump ?? longestSuit();
+
 /**
  * How promising a call looks for the current hand: rules of thumb, not simulated.
  * Only the order of the scores matters.
  */
 function callScore(c) {
-  const t = state.trump;
+  const t = currentTrump();
   if (c === JOKER) return 2000;
   const isLeft = (x) => t < NO_TRUMP && x !== JOKER && rankOf(x) === 11 && suitOf(x) === (t ^ 1);
   const isTrump = (x) => t < NO_TRUMP && (x === JOKER || suitOf(x) === t || isLeft(x));
@@ -210,6 +223,7 @@ const fixedPartner = () => state.fixed && state.players === 4;
 
 function render() {
   const full = state.hand.size === 10;
+  const trump = currentTrump();
   $('count').textContent = `${state.hand.size} of 10`;
   for (const [c, b] of cardButtons) {
     b.setAttribute('aria-pressed', state.hand.has(c));
@@ -224,7 +238,7 @@ function render() {
   $('games').value = state.games.toLocaleString('en-US');
   $('games-slider').value = Math.log10(state.games);
   $('games-slider').setAttribute('aria-valuetext', `${$('games').value} games`);
-  [...$('trump').children].forEach((b, t) => b.setAttribute('aria-pressed', t === state.trump));
+  [...$('trump').children].forEach((b, t) => b.setAttribute('aria-pressed', t === trump));
   const likely = likelyCalls();
   const called = currentCall();
   callButtons.forEach((b, i) => {
@@ -254,7 +268,8 @@ function stop(message) {
 }
 
 function run() {
-  const { players, trump, games: total } = state;
+  const { players, games: total } = state;
+  const trump = currentTrump();
   const called = fixedPartner() ? FIXED_PARTNER : currentCall();
   const hand = [...state.hand];
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
