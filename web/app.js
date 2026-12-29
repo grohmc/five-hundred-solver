@@ -78,12 +78,11 @@ function buildInputs() {
     $('trump').append(b);
   });
   for (const players of PLAYERS) {
-    const b = button(`${players} players`, () => setPlayers(players));
+    const b = button(players, () => setPlayers(players));
     b.dataset.players = players;
     $('players').append(b);
   }
-  $('partner-called').onclick = () => setFixed(false);
-  $('partner-fixed').onclick = () => setFixed(true);
+  $('partner-fixed').onchange = (e) => change({ fixed: e.target.checked });
   $('games-slider').oninput = (e) => setGames(Number((10 ** e.target.value).toPrecision(2)));
   $('games').onchange = (e) => setGames(Number(e.target.value.replace(/\D/g, '')) || state.games);
   $('settings-toggle').onclick = () => showSettings($('settings').hidden);
@@ -120,10 +119,6 @@ function setPlayers(players) {
   const hand = new Set([...state.hand].filter((c) => exists(c, players)));
   const called = state.called !== null && exists(state.called, players) ? state.called : null;
   change({ players, hand, called });
-}
-
-function setFixed(fixed) {
-  if (fixed !== state.fixed) change({ fixed });
 }
 
 function setGames(n) {
@@ -223,10 +218,8 @@ function render() {
   }
   $('hand').classList.toggle('all-ranks', state.players === 5);
   for (const b of $('players').children) b.setAttribute('aria-pressed', Number(b.dataset.players) === state.players);
-  $('partner-called').setAttribute('aria-pressed', !fixedPartner());
-  $('partner-fixed').setAttribute('aria-pressed', fixedPartner());
+  $('partner-fixed').checked = fixedPartner();
   $('partner-fixed').disabled = state.players !== 4;
-  $('partner-note').hidden = state.players === 4;
   $('call-section').hidden = fixedPartner();
   $('games').value = state.games.toLocaleString('en-US');
   $('games-slider').value = Math.log10(state.games);
