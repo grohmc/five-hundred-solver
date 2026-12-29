@@ -6,6 +6,7 @@ const JOKER = 52;
 const NO_TRUMP = 4;
 const [MIN_GAMES, MAX_GAMES] = [100, 100000]; // the slider in index.html runs over their log10, 2 to 5
 const PLAYERS = [4, 5];
+const FIXED_PARTNER = 255; // sent to the engine instead of a called card
 const $ = (id) => document.getElementById(id);
 
 const suitOf = (c) => Math.floor(c / 13);
@@ -16,7 +17,7 @@ const cardFace = (c) => `${rankName(c)}<small>${SUITS[suitOf(c)]}</small>`; // s
 // Four players leave out the 2s, 3s and black 4s.
 const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
-const state = { players: 4, games: 10000, hand: new Set(), trump: 3, called: null, ...load() };
+const state = { players: 4, games: 10000, hand: new Set(), trump: 3, called: null, fixed: false, ...load() };
 let workers = [];
 let engine;
 
@@ -81,6 +82,8 @@ function buildInputs() {
     b.dataset.players = players;
     $('players').append(b);
   }
+  $('partner-called').onclick = () => setFixed(false);
+  $('partner-fixed').onclick = () => setFixed(true);
   $('games-slider').oninput = (e) => setGames(Number((10 ** e.target.value).toPrecision(2)));
   $('games').onchange = (e) => setGames(Number(e.target.value.replace(/\D/g, '')) || state.games);
   $('settings-toggle').onclick = () => showSettings($('settings').hidden);
@@ -117,6 +120,10 @@ function setPlayers(players) {
   const hand = new Set([...state.hand].filter((c) => exists(c, players)));
   const called = state.called !== null && exists(state.called, players) ? state.called : null;
   change({ players, hand, called });
+}
+
+function setFixed(fixed) {
+  if (fixed !== state.fixed) change({ fixed });
 }
 
 function setGames(n) {
@@ -203,6 +210,9 @@ const likelyCalls = () => callOptions().filter((c) => c !== JOKER).slice(0, LIKE
 /** The card to call: the one picked, or the likeliest until one is. */
 const currentCall = () => state.called ?? likelyCalls()[0];
 
+/** Whether the partner is the player opposite. The setting is kept, but unused, while there are five players. */
+const fixedPartner = () => state.fixed && state.players === 4;
+
 function render() {
   const full = state.hand.size === 10;
   $('count').textContent = `${state.hand.size} of 10`;
@@ -213,6 +223,11 @@ function render() {
   }
   $('hand').classList.toggle('all-ranks', state.players === 5);
   for (const b of $('players').children) b.setAttribute('aria-pressed', Number(b.dataset.players) === state.players);
+  $('partner-called').setAttribute('aria-pressed', !fixedPartner());
+  $('partner-fixed').setAttribute('aria-pressed', fixedPartner());
+  $('partner-fixed').disabled = state.players !== 4;
+  $('partner-note').hidden = state.players === 4;
+  $('call-section').hidden = fixedPartner();
   $('games').value = state.games.toLocaleString('en-US');
   $('games-slider').value = Math.log10(state.games);
   $('games-slider').setAttribute('aria-valuetext', `${$('games').value} games`);
@@ -247,7 +262,7 @@ function stop(message) {
 
 function run() {
   const { players, trump, games: total } = state;
-  const called = currentCall();
+  const called = fixedPartner() ? FIXED_PARTNER : currentCall();
   const hand = [...state.hand];
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
   const count = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
@@ -299,9 +314,10 @@ function show({ tricks, alone, total, players, trump, called }) {
   const best = bids.reduce((a, b) => (b.mean > a.mean ? b : a));
   const average = tricks.reduce((sum, n, t) => sum + n * t, 0) / total;
   const defenders = tricks.reduce((sum, n, t) => sum + n * engine.defender_points(t), 0) / total;
+  const fixed = called === FIXED_PARTNER;
   const symbol = trump < 4 ? SUITS[trump] : 'NT';
 
-  $('title').textContent = `${players} players: ${SUIT_NAMES[trump]}, calling ${cardName(called)}`;
+  $('title').textContent = `${players} players: ${SUIT_NAMES[trump]}, ${fixed ? 'partner opposite' : `calling ${cardName(called)}`}`;
   $('summary').textContent = best.mean > 0
     ? `Best bid: ${best.bid}${symbol}, worth ${signed(best.mean)} net points on average. You take ${average.toFixed(1)} tricks on average.`
     : `Every bid has a net loss on average. You take ${average.toFixed(1)} tricks on average.`;
@@ -314,7 +330,7 @@ function show({ tricks, alone, total, players, trump, called }) {
     return tr;
   }));
   $('note').textContent = `Net points are yours minus the defenders’, who get 10 per trick (${defenders.toFixed(1)} on average here). `
-    + `Your called card was in the kitty in ${pct(alone / total)} of games, and you played those alone. `
+    + (fixed ? '' : `Your called card was in the kitty in ${pct(alone / total)} of games, and you played those alone. `)
     + `The ± is the 95% margin from the number of games. All ${players} players play perfectly with every hand visible, so real games will vary.`;
   chart(tricks, total);
   $('results').hidden = false;

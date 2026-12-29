@@ -54,25 +54,26 @@ pub struct Outcome {
 }
 
 /// A hand is playable if it has ten different real cards and calls one it lacks.
-pub fn valid(hand: &[Card], players: usize, trump: usize, called: Card) -> bool {
+/// Calling nothing means a fixed partner, which takes four players.
+pub fn valid(hand: &[Card], players: usize, trump: usize, called: Option<Card>) -> bool {
     (4..=MAX_PLAYERS).contains(&players)
         && hand.len() == 10
         && trump <= NO_TRUMP
-        && exists(called, players)
-        && !hand.contains(&called)
+        && called.map_or(players == 4, |c| exists(c, players) && !hand.contains(&c))
         && hand.iter().enumerate().all(|(i, &c)| exists(c, players) && !hand[..i].contains(&c))
 }
 
 /// Play game number `index` of a run. The result depends only on the arguments,
 /// so games can be split between threads in any way. The bidder leads.
-pub fn play(sv: &mut Solver, hand: &[Card], players: usize, trump: usize, called: Card, seed: u32, index: u32) -> Outcome {
+/// Without a called card the partner is the player opposite, seat 2 of 4.
+pub fn play(sv: &mut Solver, hand: &[Card], players: usize, trump: usize, called: Option<Card>, seed: u32, index: u32) -> Outcome {
     let mut rng = Rng::new((seed as u64) << 32 | index as u64);
     let Deal { others, rest: kitty } = deal(hand, players, &mut rng);
     let mut all = hand.to_vec();
     all.extend(&kitty);
-    let alone = kitty.contains(&called);
-    let kept = choose(&all, trump, (!alone).then_some(called));
-    let att = sides(&others, called);
+    let alone = called.is_some_and(|c| kitty.contains(&c));
+    let kept = choose(&all, trump, called.filter(|_| !alone));
+    let att = called.map_or_else(|| vec![true, false, true, false], |c| sides(&others, c));
     let hands: Vec<_> = std::iter::once(kept).chain(others).collect();
     Outcome { tricks: sv.solve(&hands, trump, 0, &att), alone }
 }
@@ -105,7 +106,7 @@ mod tests {
         hand.extend([14, 13, 12, 10, 9, 8, 7].map(|r| card(3, r)));
         let mut sv = Solver::new();
         for i in 0..50 {
-            assert_eq!(play(&mut sv, &hand, 4 + i as usize % 2, 3, card(0, 14), 1, i).tricks, 10);
+            assert_eq!(play(&mut sv, &hand, 4 + i as usize % 2, 3, Some(card(0, 14)), 1, i).tricks, 10);
         }
     }
 
@@ -115,7 +116,7 @@ mod tests {
         let hand: Vec<Card> = (5..=14).map(|r| card(0, r)).collect();
         let mut sv = Solver::new();
         for i in 0..50 {
-            assert_eq!(play(&mut sv, &hand, 4, NO_TRUMP, JOKER, 1, i).tricks, 10);
+            assert_eq!(play(&mut sv, &hand, 4, NO_TRUMP, Some(JOKER), 1, i).tricks, 10);
         }
         assert!(sv.nodes < 5000, "{} nodes", sv.nodes);
     }
@@ -131,16 +132,32 @@ mod tests {
     #[test]
     fn rejects_bad_input() {
         let hand: Vec<Card> = deck(4)[..10].to_vec();
-        assert!(valid(&hand, 4, 0, JOKER));
-        assert!(!valid(&hand, 4, 0, hand[0]));
-        assert!(!valid(&hand[..9], 4, 0, JOKER));
+        assert!(valid(&hand, 4, 0, Some(JOKER)));
+        assert!(!valid(&hand, 4, 0, Some(hand[0])));
+        assert!(!valid(&hand[..9], 4, 0, Some(JOKER)));
         // The 2 of spades is only in the five-player deck.
-        assert!(!valid(&hand, 4, 0, card(0, 2)));
-        assert!(!valid(&hand, 3, 0, JOKER) && !valid(&hand, 6, 0, JOKER));
+        assert!(!valid(&hand, 4, 0, Some(card(0, 2))));
+        assert!(!valid(&hand, 3, 0, Some(JOKER)) && !valid(&hand, 6, 0, Some(JOKER)));
         let low = deck(5)[..10].to_vec();
-        assert!(valid(&low, 5, 0, JOKER) && !valid(&low, 4, 0, JOKER));
+        assert!(valid(&low, 5, 0, Some(JOKER)) && !valid(&low, 4, 0, Some(JOKER)));
         let mut dup = hand.clone();
         dup[0] = dup[1];
-        assert!(!valid(&dup, 4, 0, JOKER));
+        assert!(!valid(&dup, 4, 0, Some(JOKER)));
+    }
+
+    #[test]
+    fn fixed_partner_sits_opposite() {
+        let hand: Vec<Card> = deck(4)[..10].to_vec();
+        assert!(valid(&hand, 4, 0, None) && !valid(&hand, 5, 0, None));
+        let mut sv = Solver::new();
+        for i in 0..50 {
+            // The same deal, solved with seat 2 as the partner.
+            let d = deal(&hand, 4, &mut Rng::new(1 << 32 | i as u64));
+            let all: Vec<Card> = hand.iter().chain(&d.rest).copied().collect();
+            let hands: Vec<_> = std::iter::once(choose(&all, 3, None)).chain(d.others).collect();
+            let want = sv.solve(&hands, 3, 0, &[true, false, true, false]);
+            let o = play(&mut sv, &hand, 4, 3, None, 1, i);
+            assert_eq!((o.tricks, o.alone), (want, false));
+        }
     }
 }

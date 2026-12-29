@@ -15,7 +15,7 @@ fn main() {
                     let mut hand = d[..10].to_vec();
                     if call != JOKER { hand[0] = JOKER; }
                     let t = std::time::Instant::now();
-                    let o = play(&mut sv, &hand, players, trump, call, 1, ms.len() as u32);
+                    let o = play(&mut sv, &hand, players, trump, Some(call), 1, ms.len() as u32);
                     let e = t.elapsed().as_secs_f64() * 1e3;
                     if o.alone { alone.0 += e; alone.1 += 1; }
                     ms.push(e);

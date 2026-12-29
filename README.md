@@ -1,6 +1,6 @@
 # Five Hundred Solver
 
-Enter ten cards, trump and the card you'll call. The app simulates 10,000 random deals
+Enter ten cards, trump and the card you'll call (or set a fixed partner under the cog). The app simulates 10,000 random deals
 (100 to 100,000, set under the cog) and shows how many tricks you take and the expected
 points for each bid.
 
@@ -15,6 +15,8 @@ points for each bid.
   Everyone still gets ten cards, with 3 in the kitty.
 - The bidder picks up the kitty, buries three and leads the first trick.
 - Whoever holds the called card is the partner. If it was in the kitty, the bidder plays alone.
+- With a fixed partner (4 players only, chosen under the cog), it's the player opposite instead
+  and no card is called.
 - No trump: the joker beats everything, can only be played when out of the suit led,
   and names the suit to follow when it is led.
 - Avondale scoring (6 spades = 40 to 10 no trump = 520). Failing loses the bid's value;

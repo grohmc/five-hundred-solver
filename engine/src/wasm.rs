@@ -14,15 +14,19 @@ pub extern "C" fn input() -> *mut u8 {
     INPUT.with(|i| i.as_ptr() as *mut u8)
 }
 
+/// Passed instead of a called card when the partner is the player opposite.
+const FIXED_PARTNER: u32 = 255;
+
 /// Tricks taken, plus 16 if the bidder was alone, or -1 for invalid input.
 #[no_mangle]
 pub extern "C" fn play_game(players: u32, trump: u32, called: u32, seed: u32, index: u32) -> i32 {
     let hand = INPUT.with(|i| i.get());
     let players = players as usize;
-    if called > cards::JOKER as u32 || !sim::valid(&hand, players, trump as usize, called as u8) {
+    let card = (called != FIXED_PARTNER).then_some(called as u8);
+    if (card.is_some() && called > cards::JOKER as u32) || !sim::valid(&hand, players, trump as usize, card) {
         return -1;
     }
-    let o = SOLVER.with(|s| sim::play(&mut s.borrow_mut(), &hand, players, trump as usize, called as u8, seed, index));
+    let o = SOLVER.with(|s| sim::play(&mut s.borrow_mut(), &hand, players, trump as usize, card, seed, index));
     o.tricks as i32 + if o.alone { 16 } else { 0 }
 }
 
