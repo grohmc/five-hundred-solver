@@ -197,6 +197,12 @@ function callOptions() {
     .map(([, c]) => c);
 }
 
+/** The calls that get buttons. Only some house rules allow the joker, so it's left to the dropdown. */
+const likelyCalls = () => callOptions().filter((c) => c !== JOKER).slice(0, LIKELY_CALLS);
+
+/** The card to call: the one picked, or the likeliest until one is. */
+const currentCall = () => state.called ?? likelyCalls()[0];
+
 function render() {
   const full = state.hand.size === 10;
   $('count').textContent = `${state.hand.size} of 10`;
@@ -211,22 +217,21 @@ function render() {
   $('games-slider').value = Math.log10(state.games);
   $('games-slider').setAttribute('aria-valuetext', `${$('games').value} games`);
   [...$('trump').children].forEach((b, t) => b.setAttribute('aria-pressed', t === state.trump));
-  const calls = callOptions();
-  // Only some house rules allow calling the joker, so it's left to the dropdown.
-  const likely = calls.filter((c) => c !== JOKER).slice(0, LIKELY_CALLS);
+  const likely = likelyCalls();
+  const called = currentCall();
   callButtons.forEach((b, i) => {
     const c = likely[i];
     b.dataset.card = c;
     b.innerHTML = cardFace(c);
     b.setAttribute('aria-label', cardName(c));
     b.className = suitOf(c) > 1 ? 'red' : '';
-    b.setAttribute('aria-pressed', c === state.called);
+    b.setAttribute('aria-pressed', c === called);
   });
-  const others = calls.filter((c) => !likely.includes(c));
+  const others = callOptions().filter((c) => !likely.includes(c));
   $('other-call').replaceChildren(new Option('Other…', ''), ...others.map((c) => new Option(cardName(c), c)));
-  $('other-call').value = others.includes(state.called) ? state.called : '';
+  $('other-call').value = others.includes(called) ? called : '';
   $('other-call').classList.toggle('chosen', $('other-call').value !== '');
-  $('run').disabled = !full || state.called === null;
+  $('run').disabled = !full;
   $('run').textContent = 'Simulate';
 }
 
@@ -241,7 +246,8 @@ function stop(message) {
 }
 
 function run() {
-  const { players, trump, called, games: total } = state;
+  const { players, trump, games: total } = state;
+  const called = currentCall();
   const hand = [...state.hand];
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
   const count = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
