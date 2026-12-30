@@ -384,20 +384,39 @@ function chart(tricks, total) {
   }).join('');
   $('chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}">${bars}<line class="axis" x1="0" x2="${W}" y1="${base}" y2="${base}"/></svg>`;
   for (const g of $('chart').querySelectorAll('g')) {
-    const open = () => {
-      const box = g.getBoundingClientRect();
-      const tip = $('tip');
-      tip.textContent = g.dataset.tip;
-      tip.hidden = false;
-      const half = tip.offsetWidth / 2 + 8;
-      tip.style.left = `${Math.min(innerWidth - half, Math.max(half, box.x + box.width / 2))}px`;
-      tip.style.top = `${box.y - 4}px`;
-    };
-    const close = () => { $('tip').hidden = true; };
-    g.onpointerenter = g.onfocus = open;
-    g.onpointerleave = g.onblur = close;
+    g.onpointerenter = g.onfocus = () => showTip(g, g.dataset.tip);
+    g.onpointerleave = g.onblur = hideTip;
   }
 }
+
+// --- Tooltips ---
+
+/** Show text above an element, or below it if there is no room. */
+function showTip(el, text) {
+  const box = el.getBoundingClientRect();
+  const tip = $('tip');
+  tip.textContent = text;
+  tip.hidden = false;
+  const half = tip.offsetWidth / 2 + 8;
+  const above = box.y - 4 - tip.offsetHeight;
+  tip.style.left = `${Math.min(innerWidth - half, Math.max(half, box.x + box.width / 2))}px`;
+  tip.style.top = `${above >= 8 ? above : box.bottom + 4}px`;
+}
+function hideTip() {
+  $('tip').hidden = true;
+}
+
+// Info buttons open on hover, focus or tap. A tap has no "leave", so tapping elsewhere closes them.
+for (const b of document.querySelectorAll('.info')) {
+  const open = () => showTip(b, $(b.getAttribute('aria-describedby')).textContent);
+  b.onclick = b.onfocus = open;
+  b.onpointerenter = (e) => { if (e.pointerType === 'mouse') open(); };
+  b.onpointerleave = (e) => { if (e.pointerType === 'mouse') hideTip(); };
+  b.onblur = hideTip;
+}
+addEventListener('pointerdown', (e) => { if (!e.target.closest('.info')) hideTip(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
+addEventListener('scroll', hideTip, { passive: true });
 
 buildInputs();
 render();

@@ -62,17 +62,17 @@
     <p id="summary"></p>
     <h3>Tricks taken, % of games</h3>
     <div id="chart"></div>
-    <h3>Expected net points by bid</h3>
+    <div class="titled"><h3>Expected net points by bid</h3><button class="info" aria-label="About net points" aria-describedby="note">i</button></div>
+    <p id="note" hidden></p>
     <table>
       <thead><tr><th>Bid</th><th>Worth</th><th>Makes it</th><th>Net points</th></tr></thead>
       <tbody id="bids"></tbody>
     </table>
     <div id="threats-section">
-      <h3>Cards to watch</h3>
+      <div class="titled"><h3>Cards to watch</h3><button class="info" aria-label="About cards to watch" aria-describedby="threats-note">i</button></div>
       <ol id="threats"></ol>
-      <p class="note">How often each card wins a trick for the defenders, in % of games. Where several plays are equally good, one is picked, so treat close percentages as ties.</p>
+      <p id="threats-note" hidden>How often each card wins a trick for the defenders, in % of games. Where several plays are equally good, one is picked, so treat close percentages as ties.</p>
     </div>
-    <p class="note" id="note"></p>
   </section>
 </main>
 <div id="tip" hidden></div>
