@@ -6,7 +6,7 @@
 
 use crate::cards::{effective, Card, NO_TRUMP};
 
-pub const FEATURES: usize = 16;
+pub const FEATURES: usize = 14;
 
 /// Every sensible 10-card hand that can be kept from `cards`.
 pub fn candidates(cards: &[Card], trump: usize) -> Vec<Vec<Card>> {
@@ -35,11 +35,13 @@ pub fn candidates(cards: &[Card], trump: usize) -> Vec<Vec<Card>> {
     out
 }
 
+// In the order `features` lists them. Fitted on 4 players and a called partner,
+// with `tune -- suit 240` and `tune -- nt 240`, and used for every kind of game.
 const SUIT_WEIGHTS: [f64; FEATURES] = [
-    0.213, 0.634, 0.277, 0.157, 0.011, 0.144, 0.141, 0.005, 1.136, 0.450, 0.083, -0.152, -0.578, -0.124, -0.255, 0.163,
+    0.211, 0.595, 0.164, 0.125, -0.028, 1.033, 0.405, 0.072, -0.159, -0.459, -0.041, -0.367, 0.052, 0.219,
 ];
 const NO_TRUMP_WEIGHTS: [f64; FEATURES] = [
-    0.0, 0.697, 0.342, 0.141, 0.002, 0.276, 0.162, -0.039, 0.289, 0.266, 0.131, 0.0, -0.285, -0.113, 0.445, 0.266,
+    0.0, 0.629, 0.116, 0.093, -0.008, 0.005, 0.122, 0.103, 0.0, -0.251, 0.017, 0.332, 0.106, 0.307,
 ];
 
 /// The ten cards to keep.
@@ -74,17 +76,17 @@ pub fn features(kept: &[Card], trump: usize, partner_card: Option<Card>) -> [f64
         add(2, has(king) && ours(ace));
         add(3, has(king) && !ours(ace) && n >= 2);
         add(4, has(king) && !ours(ace) && n == 1);
-        add(5, has(queen) && ours(ace) && ours(king));
-        add(6, has(queen) && (ours(ace) != ours(king)));
-        add(7, has(queen) && !ours(ace) && !ours(king) && n >= 3);
-        add(8, n == 0);
-        add(9, n == 1);
-        add(10, n == 2);
-        add(11, n == 0 && trumps >= 6);
-        add(12, called.map(|c| c.0) == Some(s) && n == 0);
-        add(13, called.map(|c| c.0) == Some(s) && n == 1);
-        f[14] += (n * n) as f64 / 10.0;
-        f[15] += v.iter().map(|&r| r as f64 - 2.0).sum::<f64>() / 10.0;
+        add(5, n == 0);
+        add(6, n == 1);
+        add(7, n == 2);
+        add(8, n == 0 && trumps >= 6);
+        add(9, called.map(|c| c.0) == Some(s) && n == 0);
+        add(10, called.map(|c| c.0) == Some(s) && n == 1);
+        f[11] += (n * n) as f64 / 10.0;
+        f[12] += v.iter().map(|&r| r as f64 - 2.0).sum::<f64>() / 10.0;
+        // Length and top honors are worth more together than apart.
+        let honors = [ace, king, queen].into_iter().filter(|&r| ours(r)).count();
+        f[13] += (n * honors) as f64 / 3.0;
     }
     f
 }
