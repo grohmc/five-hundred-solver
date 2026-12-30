@@ -18,6 +18,9 @@ expected points for each bid.
 - The partner must play the called card on the first trick of its suit, and can't lead that suit
   without leading the called card first. When they can't follow suit they can play anything.
   Setting the called card to Free under the cog turns this off.
+- The joker can't be called unless Joker calls is set to Allowed under the cog. A called joker
+  counts as a trump, so when forced it falls the first time trumps are led. In no trump it has
+  no suit, so it's never forced.
 - With a fixed partner (4 players only, chosen under the cog), it's the player opposite instead
   and no card is called.
 - No trump: the joker beats everything, can only be played when out of the suit led,
@@ -39,8 +42,11 @@ expected points for each bid.
 
 The app tries the highest card you lack in each suit and shows the one that takes the most
 tricks on average. Bowers count as trumps: with spades as trump and the jack of spades in
-hand, the highest spade is the jack of clubs. The joker is never tried, as only some house
-rules allow calling it.
+hand, the highest spade is the jack of clubs.
+
+If the joker can be called and you don't hold it, it's the only call tried. On 250 random hands
+without it, the joker took more tricks than the best other call by about 0.4 in a suit (0.5 with
+5 players) and 1.1 in no trump, and was never behind by more than chance.
 
 The number of games in the settings is the total for all the calls. Each call first plays 2.5%
 of it (at least 20 games). After every round, calls more than 2 standard errors behind the

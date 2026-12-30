@@ -5,6 +5,7 @@ const RANKS = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 const JOKER = 52;
 const [MIN_GAMES, MAX_GAMES] = [100, 100000]; // the slider in index.html runs over their log10, 2 to 5
 const PLAYERS = [4, 5];
+const JOKER_CALLS = { never: 'Never', allowed: 'Allowed' }; // whether the joker can be the called card: see possibleCalls()
 const THREATS = 8; // cards listed under "Cards to watch"
 // How the games are shared between the calls: see run().
 const FIRST_ROUND = 0.025; // of all games, for each call
@@ -17,12 +18,12 @@ const $ = (id) => document.getElementById(id);
 const suitOf = (c) => Math.floor(c / 13);
 const rankOf = (c) => c % 13 + 2;
 const rankName = (c) => RANKS[rankOf(c)] ?? String(rankOf(c));
-const cardName = (c) => rankName(c) + SUITS[suitOf(c)];
+const cardName = (c) => (c === JOKER ? 'JK' : rankName(c) + SUITS[suitOf(c)]);
 const cardFace = (c) => (c === JOKER ? 'JK' : `${rankName(c)}<small>${SUITS[suitOf(c)]}</small>`); // suit below the rank
 // Four players leave out the 2s, 3s and black 4s.
 const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
-const state = { players: 4, games: 10000, hand: new Set(), trump: null, fixed: false, forced: true, ...load() };
+const state = { players: 4, games: 10000, hand: new Set(), trump: null, fixed: false, forced: true, jokerCalls: 'never', ...load() };
 let workers = [];
 let engine;
 
@@ -87,6 +88,11 @@ function buildInputs() {
     const b = button(players, () => setPlayers(players));
     b.dataset.players = players;
     $('players').append(b);
+  }
+  for (const [mode, label] of Object.entries(JOKER_CALLS)) {
+    const b = button(label, () => change({ jokerCalls: mode }));
+    b.dataset.mode = mode;
+    $('joker-calls').append(b);
   }
   $('partner-fixed').onchange = (e) => change({ fixed: e.target.checked });
   $('call-forced').onchange = (e) => change({ forced: e.target.checked });
@@ -155,10 +161,12 @@ function longestSuit() {
 const currentTrump = () => state.trump ?? longestSuit();
 
 /**
- * The calls to try: the highest card missing from each suit, as a lower one is never better.
+ * The calls to try. If the joker can be called and isn't in hand, it's taken to be the best call.
+ * Otherwise they are the highest card missing from each suit, as a lower one is never better.
  * The engine knows that the left bower belongs to the trump suit.
  */
 function possibleCalls(hand, players, trump) {
+  if (jokerCalls() === 'allowed' && !hand.includes(JOKER)) return [JOKER];
   new Uint8Array(engine.memory.buffer, engine.input(), 10).set(hand);
   return [0, 1, 2, 3].map((suit) => engine.highest_missing(players, trump, suit)).filter((c) => c >= 0);
 }
@@ -168,6 +176,9 @@ const fixedPartner = () => state.fixed && state.players === 4;
 
 /** Whether the partner must play the called card on the first trick of its suit. The setting is kept, but unused, with a fixed partner. */
 const forcedCall = () => state.forced && !fixedPartner();
+
+/** Whether the joker can be the called card, as a key of JOKER_CALLS. The setting is kept, but unused, with a fixed partner. */
+const jokerCalls = () => (fixedPartner() ? 'never' : state.jokerCalls);
 
 function render() {
   const full = state.hand.size === 10;
@@ -184,6 +195,10 @@ function render() {
   $('partner-fixed').disabled = state.players !== 4;
   $('call-forced').checked = forcedCall();
   $('call-forced').disabled = fixedPartner();
+  for (const b of $('joker-calls').children) {
+    b.setAttribute('aria-pressed', b.dataset.mode === jokerCalls());
+    b.disabled = fixedPartner();
+  }
   $('games').value = state.games.toLocaleString('en-US');
   $('games-slider').value = Math.log10(state.games);
   $('games-slider').setAttribute('aria-valuetext', `${$('games').value} games`);
@@ -312,7 +327,8 @@ function show({ called, tricks, lost, alone, players, trump }) {
     return tr;
   }));
   $('note').textContent = `Net points are yours minus the defenders’, who get 10 per trick (${defenders} on average here). `
-    + (fixed ? '' : `Of the calls tried, the highest card you lack in each suit, ${cardName(called)} took the most tricks. These results are from its ${total.toLocaleString()} games. `
+    + (fixed ? '' : (called === JOKER ? 'JK was the only call tried, as it’s the strongest card you lack. '
+      : `Of the calls tried, the highest card you lack in each suit, ${cardName(called)} took the most tricks. These results are from its ${total.toLocaleString()} games. `)
       + `It was in the kitty in ${pct(alone / total)} of games, and you played those alone. `)
     + `The ± is the 95% margin from the number of games. All ${players} players play perfectly with every hand visible, so real games will vary.`;
   chart(tricks, total);

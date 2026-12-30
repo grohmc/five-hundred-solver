@@ -775,6 +775,8 @@ mod tests {
                 // The rule only takes choices away from the bidding side.
                 assert!(want <= free, "deal {i}");
                 cost += free - want;
+                // In no trump the joker has no suit to be forced in.
+                assert!(want == free || forced != Some(JOKER) || trump != NO_TRUMP, "deal {i}");
                 let lost = solver.losses(&hands, leader, want);
                 assert_eq!(lost.len(), n - want as usize, "deal {i}");
                 for (j, c) in lost.iter().enumerate() {
@@ -822,5 +824,25 @@ mod tests {
         ];
         assert_eq!(solve(&hands, 0, 0, JOKER), [2, 2]);
         assert_eq!(solve(&hands, NO_TRUMP, 0, JOKER), [2, 2]);
+    }
+
+    #[test]
+    fn called_joker_falls_on_the_first_trump_trick() {
+        // Tricks without the rule, then with it. Spades are trump and the partner is seat 2.
+        // The partner would rather play the five and keep the joker for the bidder's losing club.
+        let hands = [
+            vec![card(0, 11), card(1, 6)],
+            vec![card(0, 12), card(3, 14)],
+            vec![JOKER, card(0, 5)],
+            vec![card(0, 13), card(0, 9)],
+        ];
+        let mut sv = Solver::new();
+        let mut solve = |leader| [None, Some(JOKER)].map(|forced| sv.solve(&hands, 0, leader, &[true, false, true, false], forced));
+        // A defender leads a trump, so the joker falls with the right bower.
+        assert_eq!(solve(1), [2, 1]);
+        // The partner has only trumps to lead, and must start with the joker.
+        assert_eq!(solve(2), [2, 1]);
+        // The bidder leads the club first, as the joker can trump it: only trump leads force it.
+        assert_eq!(solve(0), [2, 2]);
     }
 }

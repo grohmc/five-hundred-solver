@@ -62,7 +62,7 @@ pub fn effective(c: Card, trump: usize) -> (usize, u8) {
 
 /// The card to call in `suit`: the highest one not in `hand`, if it lacks any.
 /// Bowers are trumps here, as in play: with the right bower in hand, the left bower is the
-/// highest trump missing. The joker is left out, as only some house rules allow calling it.
+/// highest trump missing. The joker is left out, as calling it is up to the settings.
 pub fn highest_missing(hand: &[Card], players: usize, trump: usize, suit: usize) -> Option<Card> {
     let missing = deck(players).into_iter().filter(|&c| c != JOKER && !hand.contains(&c));
     missing.filter(|&c| effective(c, trump).0 == suit).max_by_key(|&c| effective(c, trump).1)
@@ -119,7 +119,7 @@ mod tests {
     fn calls_follow_the_trump_order() {
         let calls = |hand: &[Card], players, trump| [0, 1, 2, 3].map(|s| highest_missing(hand, players, trump, s));
         let (js, jc, ace) = (card(0, 11), card(1, 11), |s| Some(card(s, 14)));
-        // Spades are trump: right bower, then left bower, then ace. The joker is never called.
+        // Spades are trump: right bower, then left bower, then ace. The joker is left out.
         assert_eq!(calls(&[], 4, 0), [Some(js), ace(1), ace(2), ace(3)]);
         assert_eq!(calls(&[js], 4, 0), [Some(jc), ace(1), ace(2), ace(3)]);
         assert_eq!(calls(&[js, jc], 4, 0), [ace(0), ace(1), ace(2), ace(3)]);
