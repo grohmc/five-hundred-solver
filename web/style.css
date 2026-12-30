@@ -18,9 +18,9 @@ h2 span { color: var(--muted); font-weight: 400; }
 h3 { font-size: 14px; margin: 20px 0 8px; }
 section { margin-bottom: 22px; }
 .head { display: flex; justify-content: space-between; align-items: baseline; }
-button, select, input { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; touch-action: manipulation; }
+button, input { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; touch-action: manipulation; }
 button { cursor: pointer; }
-button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--bar); outline-offset: 2px; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--bar); outline-offset: 2px; }
 button:disabled { opacity: .35; cursor: default; }
 .link { background: none; border: 0; min-height: 0; padding: 4px; color: var(--muted); text-decoration: underline; }
 .icon { display: grid; place-items: center; width: 44px; margin-right: -10px; background: none; border: 0; color: var(--muted); }
@@ -57,10 +57,6 @@ button:disabled { opacity: .35; cursor: default; }
 [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .choices { display: flex; gap: 6px; flex-wrap: wrap; }
 .choices button { flex: 1; padding: 0 10px; white-space: nowrap; }
-#calls > * { padding: 0 4px; } /* fits one row on the narrowest phones */
-select { padding: 0 10px; }
-select.chosen { background: var(--accent); border-color: var(--accent); color: #fff; }
-select option { background: var(--surface); color: var(--text); }
 .primary { width: 100%; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 progress { display: block; appearance: none; width: 100%; height: 8px; margin-top: 12px; border: 0; border-radius: 4px; overflow: hidden; background: var(--line); }
 progress::-webkit-progress-bar { background: var(--line); }

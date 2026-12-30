@@ -3,22 +3,26 @@ const SUITS = ['♠', '♣', '♦', '♥'];
 const SUIT_NAMES = ['Spades', 'Clubs', 'Diamonds', 'Hearts', 'NT'];
 const RANKS = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 const JOKER = 52;
-const NO_TRUMP = 4;
 const [MIN_GAMES, MAX_GAMES] = [100, 100000]; // the slider in index.html runs over their log10, 2 to 5
 const PLAYERS = [4, 5];
 const THREATS = 8; // cards listed under "Cards to watch"
+// How the games are shared between the calls: see run().
+const FIRST_ROUND = 0.025; // of all games, for each call
+const FIRST_ROUND_MIN = 20;
+const CLEARLY_BEHIND = 2; // standard errors
+const NO_ENGINE = 'Could not load the engine. Run ./build.sh, then reload.';
 const FIXED_PARTNER = 255; // sent to the engine instead of a called card
 const $ = (id) => document.getElementById(id);
 
 const suitOf = (c) => Math.floor(c / 13);
 const rankOf = (c) => c % 13 + 2;
 const rankName = (c) => RANKS[rankOf(c)] ?? String(rankOf(c));
-const cardName = (c) => (c === JOKER ? 'JK' : rankName(c) + SUITS[suitOf(c)]);
+const cardName = (c) => rankName(c) + SUITS[suitOf(c)];
 const cardFace = (c) => (c === JOKER ? 'JK' : `${rankName(c)}<small>${SUITS[suitOf(c)]}</small>`); // suit below the rank
 // Four players leave out the 2s, 3s and black 4s.
 const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
-const state = { players: 4, games: 10000, hand: new Set(), trump: null, called: null, fixed: false, forced: true, ...load() };
+const state = { players: 4, games: 10000, hand: new Set(), trump: null, fixed: false, forced: true, ...load() };
 let workers = [];
 let engine;
 
@@ -28,11 +32,10 @@ function load() {
     if (!s) return {};
     if (!s.players) {
       // Saved before five-player support, when ids were suit * 11 + rank - 4 and the joker was 44.
-      const convert = (c) => (c === 44 ? JOKER : Math.floor(c / 11) * 13 + c % 11 + 2);
-      s.hand = s.hand.map(convert);
-      if (s.called !== null) s.called = convert(s.called);
+      s.hand = s.hand.map((c) => (c === 44 ? JOKER : Math.floor(c / 11) * 13 + c % 11 + 2));
     }
     if (!(Number.isInteger(s.games) && s.games >= MIN_GAMES && s.games <= MAX_GAMES)) delete s.games; // use the default
+    delete s.called; // saved when you picked the card to call yourself
     return { ...s, hand: new Set(s.hand) };
   } catch {
     return {};
@@ -55,8 +58,6 @@ function button(html, onclick, className = '') {
 // --- Inputs ---
 
 const cardButtons = new Map();
-const LIKELY_CALLS = 4; // calls with their own button, one per suit; the rest are in the dropdown
-const callButtons = [];
 function buildInputs() {
   for (let s = 0; s < 4; s++) {
     const row = document.createElement('div');
@@ -103,13 +104,7 @@ function buildInputs() {
     $('settings-toggle').focus();
     showSettings(false);
   });
-  for (let i = 0; i < LIKELY_CALLS; i++) {
-    const b = button('', () => change({ called: Number(b.dataset.card) })); // render() puts a card on it
-    callButtons.push(b);
-    $('other-call').before(b);
-  }
-  $('other-call').onchange = (e) => change({ called: e.target.value === '' ? null : Number(e.target.value) });
-  $('clear').onclick = () => change({ hand: new Set(), trump: null, called: null });
+  $('clear').onclick = () => change({ hand: new Set(), trump: null });
   $('run').onclick = () => (workers.length ? stop('Stopped.') : run());
 }
 
@@ -123,8 +118,7 @@ function showSettings(open) {
 function setPlayers(players) {
   if (players === state.players) return;
   const hand = new Set([...state.hand].filter((c) => exists(c, players)));
-  const called = state.called !== null && exists(state.called, players) ? state.called : null;
-  change({ players, hand, called });
+  change({ players, hand });
 }
 
 function setGames(n) {
@@ -136,7 +130,7 @@ function setGames(n) {
 function toggle(c) {
   const hand = new Set(state.hand);
   if (!hand.delete(c)) hand.add(c);
-  change({ hand, called: state.called === c ? null : state.called });
+  change({ hand });
 }
 
 function change(patch) {
@@ -161,78 +155,13 @@ function longestSuit() {
 const currentTrump = () => state.trump ?? longestSuit();
 
 /**
- * How promising a call looks for the current hand: rules of thumb, not simulated.
- * Only the order of the scores matters.
+ * The calls to try: the highest card missing from each suit, as a lower one is never better.
+ * The engine knows that the left bower belongs to the trump suit.
  */
-function callScore(c) {
-  const t = currentTrump();
-  if (c === JOKER) return 2000;
-  const isLeft = (x) => t < NO_TRUMP && x !== JOKER && rankOf(x) === 11 && suitOf(x) === (t ^ 1);
-  const isTrump = (x) => t < NO_TRUMP && (x === JOKER || suitOf(x) === t || isLeft(x));
-  const [s, r] = [suitOf(c), rankOf(c)];
-  const hand = [...state.hand];
-
-  if (isTrump(c)) {
-    if (r === 11) return isLeft(c) ? 950 : 1000;
-    // With long trumps the defenders have few left, so side cards matter more.
-    const long = hand.filter(isTrump).length >= 7;
-    if (r === 14) return long ? 780 : 900;
-    return r * 50 - (long ? 100 : 0);
-  }
-
-  // The cards held in this suit; the left bower isn't one of them.
-  const held = hand.filter((x) => x !== JOKER && suitOf(x) === s && !isLeft(x)).map(rankOf);
-  const n = held.length;
-  const below = held.filter((x) => x < r).length;
-  // Whether every higher card in the suit is held, so the call can't be beaten in its suit.
-  let top = true;
-  for (let x = r + 1; x <= 14; x++) if (!held.includes(x) && !isLeft(s * 13 + x - 2)) top = false;
-
-  if (t === NO_TRUMP) {
-    if (!top) return r * 8 + below * 10;
-    if (!below) return r === 14 ? 500 : 300; // nothing in hand for it to help
-    let run = 0; // cards directly under the call, which it turns into winners
-    while (held.includes(r - 1 - run)) run++;
-    return 600 + 40 * (below + run) - 15 * (14 - r);
-  }
-
-  // Ties go to the suit with more cards.
-  if (r === 14) {
-    if (!n && hand.length === 10) return 500; // void, so it could be trumped anyway
-    if (held.includes(13)) return 850 + n;
-    return (held.includes(12) && n > 1 ? 800 : 700) + n;
-  }
-  if (top && below) return ({ 13: 750, 12: 660 }[r] ?? 420) + n;
-  // Kings and queens that pair up, or a king over low cards, still beat the lowest trumps.
-  if (r === 13 && n) return (held.includes(12) && n > 1 ? 470 : 360) + n;
-  if (r === 12 && held.includes(13) && n > 1) return 440 + n;
-  return r * 8 + n;
+function possibleCalls(hand, players, trump) {
+  new Uint8Array(engine.memory.buffer, engine.input(), 10).set(hand);
+  return [0, 1, 2, 3].map((suit) => engine.highest_missing(players, trump, suit)).filter((c) => c >= 0);
 }
-
-/** Cards not in hand, most likely calls first. */
-function callOptions() {
-  return [...cardButtons.keys()]
-    .filter((c) => exists(c, state.players) && !state.hand.has(c))
-    .map((c) => [callScore(c), c])
-    .sort(([a, c], [b, d]) => b - a || rankOf(d) - rankOf(c) || d - c)
-    .map(([, c]) => c);
-}
-
-/**
- * The calls that get buttons: the highest card missing from each suit, likeliest first. A lower one is never a better call.
- * Only some house rules allow the joker, so it's left to the dropdown.
- */
-function likelyCalls() {
-  const t = currentTrump();
-  // The left bower belongs to the trump suit.
-  const suit = (c) => (t < NO_TRUMP && c === (t ^ 1) * 13 + 9 ? t : suitOf(c));
-  const suits = new Set();
-  // callScore() ranks the highest missing card first within each suit.
-  return callOptions().filter((c) => c !== JOKER && !suits.has(suit(c)) && suits.add(suit(c)));
-}
-
-/** The card to call: the one picked, or the likeliest until one is. */
-const currentCall = () => state.called ?? likelyCalls()[0];
 
 /** Whether the partner is the player opposite. The setting is kept, but unused, while there are five players. */
 const fixedPartner = () => state.fixed && state.players === 4;
@@ -255,26 +184,10 @@ function render() {
   $('partner-fixed').disabled = state.players !== 4;
   $('call-forced').checked = forcedCall();
   $('call-forced').disabled = fixedPartner();
-  $('call-section').hidden = fixedPartner();
   $('games').value = state.games.toLocaleString('en-US');
   $('games-slider').value = Math.log10(state.games);
   $('games-slider').setAttribute('aria-valuetext', `${$('games').value} games`);
   [...$('trump').children].forEach((b, t) => b.setAttribute('aria-pressed', t === trump));
-  const likely = likelyCalls();
-  const called = currentCall();
-  callButtons.forEach((b, i) => {
-    const c = likely[i];
-    b.hidden = c === undefined; // the whole suit is in hand
-    if (b.hidden) return;
-    b.dataset.card = c;
-    b.textContent = cardName(c);
-    b.className = suitOf(c) > 1 ? 'red' : '';
-    b.setAttribute('aria-pressed', c === called);
-  });
-  const others = callOptions().filter((c) => !likely.includes(c));
-  $('other-call').replaceChildren(new Option('Other', ''), ...others.map((c) => new Option(cardName(c), c)));
-  $('other-call').value = others.includes(called) ? called : '';
-  $('other-call').classList.toggle('chosen', $('other-call').value !== '');
   $('run').disabled = !full;
   $('run').textContent = 'Simulate';
 }
@@ -289,17 +202,36 @@ function stop(message) {
   $('run').textContent = 'Simulate';
 }
 
+/** The mean of `value` over a tally of games by tricks taken, and its standard error. */
+function average(tricks, value = (t) => t) {
+  const n = tricks.reduce((a, b) => a + b, 0);
+  const mean = tricks.reduce((sum, k, t) => sum + k * value(t), 0) / n;
+  const variance = tricks.reduce((sum, k, t) => sum + k * (value(t) - mean) ** 2, 0) / n;
+  return { mean, error: Math.sqrt(variance / n) };
+}
+
+/** The calls that could still take the most tricks, the leader first. */
+function contenders(calls) {
+  const [best, ...rest] = calls.map((call) => ({ call, ...average(call.tricks) })).sort((a, b) => b.mean - a.mean);
+  const close = rest.filter((c) => best.mean - c.mean <= CLEARLY_BEHIND * Math.hypot(best.error, c.error));
+  return [best, ...close].map((c) => c.call);
+}
+
+/**
+ * Play the games, sharing them between the calls. Each call starts with a few. After every round the ones
+ * clearly behind drop out and the rest double their games, so most go to the call that ends up on screen.
+ */
 function run() {
+  if (!engine) return stop(NO_ENGINE);
   const { players, games: total } = state;
   const trump = currentTrump();
-  const called = fixedPartner() ? FIXED_PARTNER : currentCall();
   const forced = forcedCall();
   const hand = [...state.hand];
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
   const count = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
-  const tricks = Array(11).fill(0);
-  const lost = Array(JOKER + 1).fill(0);
-  let [played, alone, running] = [0, 0, count];
+  let calls = (fixedPartner() ? [FIXED_PARTNER] : possibleCalls(hand, players, trump))
+    .map((called) => ({ called, tricks: Array(11).fill(0), lost: Array(JOKER + 1).fill(0), alone: 0 }));
+  let [played, each, running] = [0, 0, 0]; // games in all, games for each remaining call, busy workers
   const started = performance.now();
   $('results').hidden = true;
   $('run').textContent = 'Stop';
@@ -307,28 +239,45 @@ function run() {
   $('progress').value = 0;
   $('progress').hidden = false;
   $('status').textContent = 'Dealing…';
-  workers = Array.from({ length: count }, (_, from) => {
+
+  const playRound = () => {
+    if (total - played < calls.length) calls = calls.slice(0, 1); // too few left to go round
+    const share = Math.floor((total - played) / calls.length);
+    const round = each || Math.max(FIRST_ROUND_MIN, Math.round(total * FIRST_ROUND));
+    const from = each;
+    each += calls.length > 1 ? Math.min(share, round) : share;
+    running = count;
+    workers.forEach((w, i) => w.postMessage({
+      hand, players, trump, calls: calls.map((c) => c.called), forced, seed, from: from + i, to: each, step: count,
+    }));
+  };
+  const endRound = () => {
+    calls = contenders(calls);
+    if (played < total) return playRound();
+    stop(`${total.toLocaleString()} games in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+    $('progress').hidden = false; // leave the full bar up until something changes
+    show({ ...calls[0], players, trump });
+  };
+  workers = Array.from({ length: count }, () => {
     const w = new Worker('worker.js');
     w.onerror = () => stop('Something went wrong while simulating.');
     w.onmessage = ({ data }) => {
       if (data.error) return stop(data.error);
-      for (const r of data.batch) {
-        tricks[r & 15]++;
-        if (r & 16) alone++;
-      }
-      data.lost?.forEach((n, c) => { lost[c] += n; });
-      played += data.batch.length;
+      data.batch.forEach((results, i) => {
+        for (const r of results) {
+          calls[i].tricks[r & 15]++;
+          if (r & 16) calls[i].alone++;
+        }
+        played += results.length;
+      });
+      data.lost?.forEach((cards, i) => cards.forEach((n, c) => { calls[i].lost[c] += n; }));
       $('progress').value = played;
       $('status').textContent = `${played.toLocaleString()} of ${total.toLocaleString()} games`;
-      if (data.done && --running === 0) {
-        stop(`${total.toLocaleString()} games in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-        $('progress').hidden = false; // leave the full bar up until something changes
-        show({ tricks, lost, alone, total, players, trump, called });
-      }
+      if (data.done && --running === 0) endRound();
     };
-    w.postMessage({ hand, players, trump, called, forced, seed, from, step: count, total });
     return w;
   });
+  playRound();
 }
 
 // --- Results ---
@@ -336,34 +285,35 @@ function run() {
 const pct = (x) => (x > 0 && x < 0.01 ? '<1%' : x < 1 && x > 0.99 ? '>99%' : `${Math.round(x * 100)}%`);
 const signed = (x) => (Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '') + Math.abs(Math.round(x));
 
-function show({ tricks, lost, alone, total, players, trump, called }) {
+function show({ called, tricks, lost, alone, players, trump }) {
+  const total = tricks.reduce((a, b) => a + b, 0); // fewer than were played if several calls were tried
   const bids = [6, 7, 8, 9, 10].map((bid) => {
-    const points = tricks.map((_, t) => engine.score(trump, bid, t) - engine.defender_points(t));
-    const mean = tricks.reduce((sum, n, t) => sum + n * points[t], 0) / total;
-    const variance = tricks.reduce((sum, n, t) => sum + n * (points[t] - mean) ** 2, 0) / total;
+    const { mean, error } = average(tricks, (t) => engine.score(trump, bid, t) - engine.defender_points(t));
     const makes = tricks.slice(bid).reduce((a, b) => a + b, 0) / total;
-    return { bid, worth: engine.score(trump, bid, bid), makes, mean, margin: 1.96 * Math.sqrt(variance / total) };
+    return { bid, worth: engine.score(trump, bid, bid), makes, mean, margin: 1.96 * error };
   });
   const best = bids.reduce((a, b) => (b.mean > a.mean ? b : a));
-  const average = tricks.reduce((sum, n, t) => sum + n * t, 0) / total;
-  const defenders = tricks.reduce((sum, n, t) => sum + n * engine.defender_points(t), 0) / total;
+  const taken = average(tricks).mean.toFixed(1);
+  const defenders = average(tricks, engine.defender_points).mean.toFixed(1);
   const fixed = called === FIXED_PARTNER;
   const symbol = trump < 4 ? SUITS[trump] : 'NT';
 
   $('title').textContent = `${players} players: ${SUIT_NAMES[trump]}, ${fixed ? 'partner opposite' : `calling ${cardName(called)}`}`;
   $('summary').textContent = best.mean > 0
-    ? `Best bid: ${best.bid}${symbol}, worth ${signed(best.mean)} net points on average. You take ${average.toFixed(1)} tricks on average.`
-    : `Every bid has a net loss on average. You take ${average.toFixed(1)} tricks on average.`;
+    ? `Best bid: ${best.bid}${symbol}${fixed ? '' : ` calling ${cardName(called)}`}, worth ${signed(best.mean)} net points on average. You take ${taken} tricks on average.`
+    : `Every bid has a net loss on average. You take ${taken} tricks on average.`;
+  $('call-heading').hidden = fixed;
   $('bids').replaceChildren(...bids.map((b) => {
     const tr = document.createElement('tr');
     if (b === best && b.mean > 0) tr.className = 'best';
-    for (const text of [`${b.bid}${symbol}`, b.worth, pct(b.makes), `${signed(b.mean)} ± ${Math.round(b.margin)}`]) {
+    for (const text of [`${b.bid}${symbol}`, ...(fixed ? [] : [cardName(called)]), b.worth, pct(b.makes), `${signed(b.mean)} ± ${Math.round(b.margin)}`]) {
       tr.insertCell().textContent = text;
     }
     return tr;
   }));
-  $('note').textContent = `Net points are yours minus the defenders’, who get 10 per trick (${defenders.toFixed(1)} on average here). `
-    + (fixed ? '' : `Your called card was in the kitty in ${pct(alone / total)} of games, and you played those alone. `)
+  $('note').textContent = `Net points are yours minus the defenders’, who get 10 per trick (${defenders} on average here). `
+    + (fixed ? '' : `Of the calls tried, the highest card you lack in each suit, ${cardName(called)} took the most tricks. These results are from its ${total.toLocaleString()} games. `
+      + `It was in the kitty in ${pct(alone / total)} of games, and you played those alone. `)
     + `The ± is the 95% margin from the number of games. All ${players} players play perfectly with every hand visible, so real games will vary.`;
   chart(tricks, total);
   const threats = lost.map((n, c) => ({ n, c })).filter(({ n }) => n).sort((a, b) => b.n - a.n).slice(0, THREATS);
@@ -436,5 +386,5 @@ fetch('engine.wasm')
   .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
   .then((bytes) => WebAssembly.instantiate(bytes))
   .then((m) => { engine = m.instance.exports; })
-  .catch(() => { $('status').textContent = 'Could not load the engine. Run ./build.sh, then reload.'; });
+  .catch(() => { $('status').textContent = NO_ENGINE; });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

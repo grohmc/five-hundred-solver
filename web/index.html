@@ -50,13 +50,6 @@
     <div id="trump" class="choices"></div>
   </section>
 
-  <section id="call-section">
-    <h2 id="call-label">Card you'll call</h2>
-    <div id="calls" class="choices" role="group" aria-labelledby="call-label">
-      <select id="other-call" aria-label="Other card to call"></select>
-    </div>
-  </section>
-
   <button id="run" class="primary">Simulate</button>
   <progress id="progress" aria-label="Simulation progress" hidden></progress>
   <p id="status" role="status"></p>
@@ -69,7 +62,7 @@
     <div class="titled"><h3>Expected net points by bid</h3><button class="info" aria-label="About net points" aria-describedby="note">i</button></div>
     <p id="note" hidden></p>
     <table>
-      <thead><tr><th>Bid</th><th>Worth</th><th>Makes it</th><th>Net points</th></tr></thead>
+      <thead><tr><th>Bid</th><th id="call-heading">Call</th><th>Worth</th><th>Makes it</th><th>Net points</th></tr></thead>
       <tbody id="bids"></tbody>
     </table>
     <div id="threats-section">

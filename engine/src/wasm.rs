@@ -1,5 +1,5 @@
 //! Plain C-style exports, so the browser needs no generated glue code.
-//! JS writes the ten card ids at `input()`, then calls `play_game`.
+//! JS writes the ten card ids at `input()`, then calls `highest_missing` or `play_game`.
 
 use crate::{cards, sim, solver::Solver};
 use std::cell::{Cell, RefCell};
@@ -20,6 +20,13 @@ pub extern "C" fn input() -> *mut u8 {
 #[no_mangle]
 pub extern "C" fn lost() -> *const u8 {
     LOST.with(|l| l.as_ptr() as *const u8)
+}
+
+/// The highest card of `suit` that the hand at `input()` lacks, or -1 if it has them all.
+#[no_mangle]
+pub extern "C" fn highest_missing(players: u32, trump: u32, suit: u32) -> i32 {
+    let hand = INPUT.with(|i| i.get());
+    cards::highest_missing(&hand, players as usize, trump as usize, suit as usize).map_or(-1, i32::from)
 }
 
 /// Passed instead of a called card when the partner is the player opposite.

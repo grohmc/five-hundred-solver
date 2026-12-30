@@ -1,8 +1,8 @@
 # Five Hundred Solver
 
-Enter ten cards, trump and the card you'll call (or set a fixed partner under the cog). The app simulates random deals 
-and shows how many tricks you take and the expected
-points for each bid.
+Enter ten cards and trump. The app simulates random deals, finds the best card to call
+(or set a fixed partner under the cog) and shows how many tricks you take and the
+expected points for each bid.
 
     ./build.sh     # first time and after changing the engine (needs Rust + wasm32-unknown-unknown)
     ./serve.sh     # then open http://localhost:8500
@@ -34,3 +34,24 @@ points for each bid.
   `wasm.rs` browser interface.
 - The discard wight tuning is done by `engine/examples/tune.rs`.
 - `web/`: static app. Web Workers share the games out between CPU cores.
+
+### Choosing the card to call
+
+The app tries the highest card you lack in each suit and shows the one that takes the most
+tricks on average. Bowers count as trumps: with spades as trump and the jack of spades in
+hand, the highest spade is the jack of clubs. The joker is never tried, as only some house
+rules allow calling it.
+
+The number of games in the settings is the total for all the calls. Each call first plays 2.5%
+of it (at least 20 games). After every round, calls more than 2 standard errors behind the
+leader drop out and the rest double their games, until one is left or the games run out.
+
+On 104 suit and 48 no trump hands (4 players), this picked as good a call as splitting the
+games equally, and left more of them for the call on screen, so its margins are smaller:
+
+| Games | Tricks lost by not finding the best call | Share of games for the call shown |
+|---|---|---|
+| 1,000 | 0.01 suit, 0.02 no trump (equal split: 0.01, 0.03) | 55% suit, 45% no trump (equal split: 25%) |
+| 10,000 | under 0.005 (equal split: the same) | 77% suit, 67% no trump (equal split: 25%) |
+
+Trying each call on 5% of the games and then playing only the leader lost 3 to 6 times as many tricks.
