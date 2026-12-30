@@ -370,6 +370,7 @@ function show({ tricks, lost, alone, total, players, trump, called }) {
 
 function chart(tricks, total) {
   const [W, H, base, slot] = [600, 210, 180, 600 / 11];
+  const width = slot - 2; // a sliver of space between bars
   const peak = Math.max(...tricks);
   const bars = tricks.map((n, t) => {
     const x = slot * (t + 0.5);
@@ -378,7 +379,7 @@ function chart(tricks, total) {
     const label = `${t} tricks: ${n} of ${total} games (${(n / total * 100).toFixed(1)}%)`;
     return `<g tabindex="0" role="img" aria-label="${label}" data-tip="${label}">
       <rect x="${x - slot / 2}" y="0" width="${slot}" height="${H}" fill="transparent"/>
-      ${n ? `<path class="bar" d="M${x - 12} ${base}v${r - h}q0 ${-r} ${r} ${-r}h${24 - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>
+      ${n ? `<path class="bar" d="M${x - width / 2} ${base}v${r - h}q0 ${-r} ${r} ${-r}h${width - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>
       <text x="${x}" y="${base - h - 7}">${pct(n / total)}</text>` : ''}
       <text class="tick" x="${x}" y="${base + 20}">${t}</text></g>`;
   }).join('');

@@ -71,6 +71,7 @@ progress::-moz-progress-bar { background: var(--bar); }
 #summary { margin: 0; }
 #chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 #chart text { fill: var(--text); font-size: 13px; text-anchor: middle; }
+@media (max-width: 480px) { #chart text { font-size: 22px; } } /* the chart shrinks to fit, text included */
 #chart .tick { fill: var(--muted); }
 #chart .bar { fill: var(--bar); }
 #chart .axis { stroke: var(--line); }
