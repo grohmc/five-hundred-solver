@@ -49,32 +49,33 @@ pub fn sides(others: &[Vec<Card>], called: Card) -> Vec<bool> {
 
 pub struct Outcome {
     pub tricks: u32,
-    /// The called card was in the kitty, so the bidder had no partner.
+    /// The bidder held the called card, before or after picking up the kitty, so had no partner.
     pub alone: bool,
     /// The defenders' cards that won tricks.
     pub lost: Vec<Card>,
 }
 
-/// A hand is playable if it has ten different real cards and calls one it lacks.
+/// A hand is playable if it has ten different real cards and calls a real one.
 /// Calling nothing means a fixed partner, which takes four players.
 pub fn valid(hand: &[Card], players: usize, trump: usize, called: Option<Card>) -> bool {
     (4..=MAX_PLAYERS).contains(&players)
         && hand.len() == 10
         && trump <= NO_TRUMP
-        && called.map_or(players == 4, |c| exists(c, players) && !hand.contains(&c))
+        && called.map_or(players == 4, |c| exists(c, players))
         && hand.iter().enumerate().all(|(i, &c)| exists(c, players) && !hand[..i].contains(&c))
 }
 
 /// Play game number `index` of a run. The result depends only on the arguments,
 /// so games can be split between threads in any way. The bidder leads.
 /// Without a called card the partner is the player opposite, seat 2 of 4.
+/// Calling a card from `hand` means going alone. Which one makes no difference, as all hands are visible.
 /// With `forced`, a partner must play the called card on the first trick of its suit.
 pub fn play(sv: &mut Solver, hand: &[Card], players: usize, trump: usize, called: Option<Card>, forced: bool, seed: u32, index: u32) -> Outcome {
     let mut rng = Rng::new((seed as u64) << 32 | index as u64);
     let Deal { others, rest: kitty } = deal(hand, players, &mut rng);
     let mut all = hand.to_vec();
     all.extend(&kitty);
-    let alone = called.is_some_and(|c| kitty.contains(&c));
+    let alone = called.is_some_and(|c| all.contains(&c));
     let partner_card = called.filter(|_| !alone);
     let kept = choose(&all, trump, partner_card);
     let att = called.map_or_else(|| vec![true, false, true, false], |c| sides(&others, c));
@@ -136,10 +137,29 @@ mod tests {
     }
 
     #[test]
+    fn calling_your_own_card_is_going_alone() {
+        let mut sv = Solver::new();
+        for players in [4, 5] {
+            let hand: Vec<Card> = deck(players).into_iter().step_by(4).take(10).collect(); // some of each suit
+            assert!(valid(&hand, players, 0, Some(hand[0])));
+            for i in 0..15 {
+                // The same deal, solved with nobody on the bidder's side.
+                let d = deal(&hand, players, &mut Rng::new(1 << 32 | i as u64));
+                let all: Vec<Card> = hand.iter().chain(&d.rest).copied().collect();
+                let hands: Vec<_> = std::iter::once(choose(&all, 0, None)).chain(d.others).collect();
+                let want = sv.solve(&hands, 0, 0, &[true, false, false, false, false][..players], None);
+                for (k, &c) in hand.iter().enumerate() {
+                    let o = play(&mut sv, &hand, players, 0, Some(c), k % 2 == 0, 1, i);
+                    assert_eq!((o.tricks, o.alone, o.lost.len()), (want, true, 10 - want as usize));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rejects_bad_input() {
         let hand: Vec<Card> = deck(4)[..10].to_vec();
         assert!(valid(&hand, 4, 0, Some(JOKER)));
-        assert!(!valid(&hand, 4, 0, Some(hand[0])));
         assert!(!valid(&hand[..9], 4, 0, Some(JOKER)));
         // The 2 of spades is only in the five-player deck.
         assert!(!valid(&hand, 4, 0, Some(card(0, 2))));

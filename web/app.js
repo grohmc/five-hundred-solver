@@ -5,13 +5,14 @@ const RANKS = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 const JOKER = 52;
 const [MIN_GAMES, MAX_GAMES] = [100, 100000]; // the slider in index.html runs over their log10, 2 to 5
 const PLAYERS = [4, 5];
-const JOKER_CALLS = { never: 'Never', tens: '10 bids', allowed: 'Allowed' }; // when the joker can be the called card: see possibleCalls() and run()
+// When the joker can be the called card: see possibleCalls() and run(). The keys are what's saved, so they stay the same if a label changes.
+const JOKER_CALLS = { never: 'Never', tens: '10 bids', allowed: 'Always' };
 const THREATS = 8; // cards listed under "Cards to watch"
 // How the games are shared between the calls: see run().
 const FIRST_ROUND = 0.025; // of all games, for each call
 const FIRST_ROUND_MIN = 20;
 const CLEARLY_BEHIND = 2; // standard errors
-const JOKER_SHARE = 0.1; // of all games, the least the joker gets when it's only for 10 bids
+const EXTRA_SHARE = 0.1; // of all games, the least for each call that isn't compared: going alone, and the joker when it's only for 10 bids
 const NO_ENGINE = 'Could not load the engine. Run ./build.sh, then reload.';
 const FIXED_PARTNER = 255; // sent to the engine instead of a called card
 const $ = (id) => document.getElementById(id);
@@ -238,6 +239,19 @@ function contenders(calls) {
   return [best, ...close].map((c) => c.call);
 }
 
+/** The results of bidding 6 to 10. `callFor` gives the call whose games to use for a bid. */
+function bidResults(callFor, trump) {
+  return [6, 7, 8, 9, 10].map((bid) => {
+    const by = callFor(bid);
+    const { mean, error } = netPoints(by.tricks, trump, bid);
+    const makes = sum(by.tricks.slice(bid)) / sum(by.tricks);
+    return { bid, by, worth: engine.score(trump, bid, bid), makes, mean, margin: 1.96 * error };
+  });
+}
+
+/** The bid with the most net points, the lowest if equal. */
+const bestBid = (bids) => bids.reduce((a, b) => (b.mean > a.mean ? b : a));
+
 /** Whether a 10 bid with its own call could still be the best bid, against the lower bids with `call` and not bidding. */
 function tenInContention(ten, call, trump) {
   const { mean, error } = netPoints(ten.tricks, trump, 10);
@@ -249,8 +263,10 @@ function tenInContention(ten, call, trump) {
  * Play the games, sharing them between the calls. Each call starts with a few. After every round the ones
  * clearly behind drop out and the rest double their games, so most go to the call that ends up on screen.
  *
- * If the joker can only be called for 10 bids, it plays alongside but isn't compared with the others, as it
- * would always win. Once it has JOKER_SHARE of the games, it goes on only while its 10 bid could be the best bid.
+ * Two calls play alongside without being compared with the others, until they have EXTRA_SHARE of the games:
+ * - Going alone, which is calling a card you hold. It's never suggested, only shown under "Going alone".
+ * - The joker, if it can only be called for 10 bids, as it would always win. It goes on for longer if its
+ *   10 bid could be the best bid.
  */
 function run() {
   if (!engine) return stop(NO_ENGINE);
@@ -263,7 +279,8 @@ function run() {
   const tally = (called) => ({ called, tricks: Array(11).fill(0), lost: Array(JOKER + 1).fill(0), alone: 0 });
   let calls = (fixedPartner() ? [FIXED_PARTNER] : possibleCalls(hand, players, trump)).map(tally);
   const ten = jokerCalls() === 'tens' && !state.hand.has(JOKER) ? tally(JOKER) : null; // the call for 10 bids, if it has its own
-  let playing = ten ? [...calls, ten] : calls;
+  const alone = fixedPartner() ? null : tally(hand[0]); // any card will do, as the simulation shows everyone your hand
+  let playing = [...calls, ten, alone].filter(Boolean);
   let [played, each, running] = [0, 0, 0]; // games in all, games for each call still playing, busy workers
   const started = performance.now();
   $('results').hidden = true;
@@ -276,7 +293,7 @@ function run() {
   const playRound = () => {
     if (total - played < playing.length) playing = calls = calls.slice(0, 1); // too few left to go round
     const share = Math.floor((total - played) / playing.length);
-    const round = each || Math.max(FIRST_ROUND_MIN, Math.round(total * FIRST_ROUND));
+    const round = each || Math.max(FIRST_ROUND_MIN, Math.ceil(total * FIRST_ROUND));
     const from = each;
     each += playing.length > 1 ? Math.min(share, round) : share;
     running = count;
@@ -286,12 +303,13 @@ function run() {
   };
   const endRound = () => {
     calls = contenders(calls);
-    const tenPlays = playing.includes(ten) && (each < total * JOKER_SHARE || tenInContention(ten, calls[0], trump));
-    playing = tenPlays ? [...calls, ten] : calls;
+    const extras = playing.filter((c) => (c === ten || c === alone)
+      && (each < total * EXTRA_SHARE || (c === ten && tenInContention(ten, calls[0], trump))));
+    playing = [...calls, ...extras];
     if (played < total) return playRound();
     stop(`${total.toLocaleString()} games in ${((performance.now() - started) / 1000).toFixed(1)} s`);
     $('progress').hidden = false; // leave the full bar up until something changes
-    show({ call: calls[0], ten: ten ?? calls[0], players, trump });
+    show({ call: calls[0], ten: ten ?? calls[0], alone, players, trump });
   };
   workers = Array.from({ length: count }, () => {
     const w = new Worker('worker.js');
@@ -320,17 +338,40 @@ function run() {
 const pct = (x) => (x > 0 && x < 0.01 ? '<1%' : x < 1 && x > 0.99 ? '>99%' : `${Math.round(x * 100)}%`);
 const signed = (x) => (Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '') + Math.abs(Math.round(x));
 
-/** Show the games of `call`, and those of `ten` for a 10 bid. They are the same unless 10 bids have their own call. */
-function show({ call, ten, players, trump }) {
-  const bids = [6, 7, 8, 9, 10].map((bid) => {
-    const by = bid === 10 ? ten : call;
-    const { mean, error } = netPoints(by.tricks, trump, bid);
-    const makes = sum(by.tricks.slice(bid)) / sum(by.tricks);
-    return { bid, by, worth: engine.score(trump, bid, bid), makes, mean, margin: 1.96 * error };
-  });
-  const best = bids.reduce((a, b) => (b.mean > a.mean ? b : a)); // the lowest if equal
-  // Everything outside the table is about the call for the best bid.
-  const { called, tricks, lost, alone } = best.mean > 0 ? best.by : call;
+/** Fill a table with the results of each bid, `best` in bold. `calls` adds the called cards. */
+function fillTable(id, bids, best, symbol, calls) {
+  $(id).replaceChildren(...bids.map((b) => {
+    const tr = document.createElement('tr');
+    if (b === best) tr.className = 'best';
+    for (const text of [`${b.bid}${symbol}`, ...(calls ? [cardName(b.by.called)] : []), b.worth, pct(b.makes), `${signed(b.mean)} ± ${Math.round(b.margin)}`]) {
+      tr.insertCell().textContent = text;
+    }
+    return tr;
+  }));
+}
+
+/** Fill in "Going alone". The best bid is named even at a loss, as that can be worth it to deny someone else the points. */
+function showAlone(tricks, players, trump, symbol) {
+  const bids = bidResults(() => ({ tricks }), trump);
+  const best = bestBid(bids);
+  $('alone-summary').textContent = `Best bid alone: ${best.bid}${symbol}, worth ${signed(best.mean)} net points on average. `
+    + `You take ${average(tricks).mean.toFixed(1)} tricks on average.`;
+  $('alone-note').textContent = `If you call a card you hold, you have no partner and the other ${players - 1} players defend together. `
+    + `These results are from ${sum(tricks).toLocaleString()} games of their own. It doesn’t matter which of your cards you call, `
+    + 'as everyone in the simulation sees every hand. At the table the defenders may not know that you’re alone, which can help you.';
+  fillTable('alone-bids', bids, best, symbol, false);
+}
+
+/**
+ * Show the games of `call`, and those of `ten` for a 10 bid. They are the same unless 10 bids have their own call.
+ * The games of `alone`, if any, have a table of their own.
+ */
+function show({ call, ten, alone, players, trump }) {
+  const bids = bidResults((bid) => (bid === 10 ? ten : call), trump);
+  const top = bestBid(bids);
+  const best = top.mean > 0 ? top : null; // better not to bid
+  // Everything else but "Going alone" is about the call for the best bid.
+  const { called, tricks, lost, alone: inKitty } = best ? best.by : call;
   const total = sum(tricks); // fewer than were played if several calls were tried
   const taken = average(tricks).mean.toFixed(1);
   const defenders = average(tricks, engine.defender_points).mean.toFixed(1);
@@ -338,24 +379,18 @@ function show({ call, ten, players, trump }) {
   const symbol = trump < 4 ? SUITS[trump] : 'NT';
 
   $('title').textContent = `${players} players: ${SUIT_NAMES[trump]}, ${fixed ? 'partner opposite' : `calling ${cardName(called)}`}`;
-  $('summary').textContent = best.mean > 0
+  $('summary').textContent = best
     ? `Best bid: ${best.bid}${symbol}${fixed ? '' : ` calling ${cardName(called)}`}, worth ${signed(best.mean)} net points on average. You take ${taken} tricks on average.`
     : `Every bid has a net loss on average. You take ${taken} tricks on average.`;
   $('call-heading').hidden = fixed;
-  $('bids').replaceChildren(...bids.map((b) => {
-    const tr = document.createElement('tr');
-    if (b === best && b.mean > 0) tr.className = 'best';
-    for (const text of [`${b.bid}${symbol}`, ...(fixed ? [] : [cardName(b.by.called)]), b.worth, pct(b.makes), `${signed(b.mean)} ± ${Math.round(b.margin)}`]) {
-      tr.insertCell().textContent = text;
-    }
-    return tr;
-  }));
+  fillTable('bids', bids, best, symbol, !fixed);
   const ownTen = ten !== call;
   $('note').textContent = `Net points are yours minus the defenders’, who get 10 per trick (${defenders} on average here). `
     + (fixed ? '' : (call.called === JOKER ? 'JK was the only call tried, as it’s the strongest card you lack. '
-      : `Of the calls tried${ownTen ? ' for bids up to 9' : ''}, the highest card you lack in each suit, ${cardName(call.called)} took the most tricks. These results are from its ${sum(call.tricks).toLocaleString()} games. `)
+      : `Of the calls tried${ownTen ? ' for bids up to 9' : ''}, the highest card you lack in each suit, ${cardName(call.called)} took the most tricks. `)
+      + `These results are from its ${sum(call.tricks).toLocaleString()} games. `
       + (ownTen ? `A 10 bid calls JK, the strongest card you lack, and has ${sum(ten.tricks).toLocaleString()} games of its own. ` : '')
-      + `${cardName(called)} was in the kitty in ${pct(alone / total)} of its games, and you played those alone. `)
+      + `${cardName(called)} was in the kitty in ${pct(inKitty / total)} of its games, and you played those alone. `)
     + `The ± is the 95% margin from the number of games. All ${players} players play perfectly with every hand visible, so real games will vary.`;
   chart(tricks, total);
   const threats = lost.map((n, c) => ({ n, c })).filter(({ n }) => n).sort((a, b) => b.n - a.n).slice(0, THREATS);
@@ -367,6 +402,8 @@ function show({ call, ten, players, trump }) {
     li.append(pct(n / total));
     return li;
   }));
+  $('alone').hidden = !alone;
+  if (alone) showAlone(alone.tricks, players, trump, symbol);
   $('results').hidden = false;
   $('results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }

@@ -33,6 +33,7 @@ pub extern "C" fn highest_missing(players: u32, trump: u32, suit: u32) -> i32 {
 const FIXED_PARTNER: u32 = 255;
 
 /// `forced` is 1 if a partner must play the called card on the first trick of its suit, otherwise 0.
+/// Calling a card in hand means going alone.
 /// Tricks taken, plus 16 if the bidder was alone, or -1 for invalid input.
 #[no_mangle]
 pub extern "C" fn play_game(players: u32, trump: u32, called: u32, forced: u32, seed: u32, index: u32) -> i32 {

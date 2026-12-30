@@ -15,11 +15,12 @@ expected points for each bid.
   Everyone still gets ten cards, with 3 in the kitty.
 - The bidder picks up the kitty, buries three and leads the first trick.
 - Whoever holds the called card is the partner. If it was in the kitty, the bidder plays alone.
+  The bidder can also choose to go alone, by calling a card they hold.
 - The partner must play the called card on the first trick of its suit, and can't lead that suit
   without leading the called card first. When they can't follow suit they can play anything.
   Setting the called card to Free under the cog turns this off.
 - The joker can't be called unless Joker calls under the cog is set to 10 bids (only a 10 bid
-  can call it) or Allowed (any bid can). A called joker counts as a trump, so when forced it
+  can call it) or Always (any bid can). A called joker counts as a trump, so when forced it
   falls the first time trumps are led. In no trump it has no suit, so it's never forced.
 - With a fixed partner (4 players only, chosen under the cog), it's the player opposite instead
   and no card is called.
@@ -83,3 +84,23 @@ The 10% is a compromise. Average margins (±) with 10,000 games, on 48 suit hand
 
 On 192 hands without the joker, no other call took all ten tricks more often than the joker by
 more than chance.
+
+### Going alone
+
+You can call a card you hold to keep a partner from scoring. The app never suggests it, but the
+expandable "Going alone" section shows the results, from at least 10% of the games. They are played with
+a call from your own hand. Which card makes no difference, as the simulated players see every hand.
+
+The games in which the called card turned up in the kitty are no substitute. Their kitty always
+holds the best card you lack, and a kitty picked up when going alone holds it only one time in eleven
+(one in 14 with 5 players). On 28 hands of each kind (18 with 5 players) those games took too many tricks:
+
+| Hands | Going alone | Called card in the kitty |
+|---|---|---|
+| Suit | 4.7 | 6.3 |
+| Suit, calling the joker | 4.2 | 6.4 |
+| No trump | 4.5 | 6.0 |
+| Suit, 5 players | 3.6 | 5.4 |
+
+The discard rule is tuned with a partner, but works as well alone: on 90 suit and 90 no trump hands,
+weights fitted to going alone gained nothing.

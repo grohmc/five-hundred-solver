@@ -84,6 +84,11 @@ tr.best td { font-weight: 700; }
 .card small { display: block; font-size: 13px; }
 .titled { display: flex; gap: 8px; align-items: center; margin: 20px 0 8px; }
 .titled h3 { margin: 0; }
+details { margin-top: 20px; }
+summary { padding: 10px 0; cursor: pointer; } /* tall enough for a finger */
+summary h3 { display: inline; }
+summary:focus-visible { outline: 2px solid var(--bar); outline-offset: 2px; border-radius: 4px; }
+details p { margin: 0 0 8px; }
 .info { position: relative; width: 18px; height: 18px; min-height: 0; padding: 0; border-color: currentColor; border-radius: 50%; background: none; color: var(--muted); font: italic 600 12px/1 Georgia, serif; }
 .info::after { content: ""; position: absolute; inset: -13px; } /* finger-sized target */
 [hidden] { display: none !important; }
