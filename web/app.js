@@ -54,7 +54,7 @@ function button(html, onclick, className = '') {
 // --- Inputs ---
 
 const cardButtons = new Map();
-const LIKELY_CALLS = 8; // calls with their own button, one row in style.css; the rest are in the dropdown
+const LIKELY_CALLS = 4; // calls with their own button, one per suit; the rest are in the dropdown
 const callButtons = [];
 function buildInputs() {
   for (let s = 0; s < 4; s++) {
@@ -212,8 +212,18 @@ function callOptions() {
     .map(([, c]) => c);
 }
 
-/** The calls that get buttons. Only some house rules allow the joker, so it's left to the dropdown. */
-const likelyCalls = () => callOptions().filter((c) => c !== JOKER).slice(0, LIKELY_CALLS);
+/**
+ * The calls that get buttons: the highest card missing from each suit, likeliest first. A lower one is never a better call.
+ * Only some house rules allow the joker, so it's left to the dropdown.
+ */
+function likelyCalls() {
+  const t = currentTrump();
+  // The left bower belongs to the trump suit.
+  const suit = (c) => (t < NO_TRUMP && c === (t ^ 1) * 13 + 9 ? t : suitOf(c));
+  const suits = new Set();
+  // callScore() ranks the highest missing card first within each suit.
+  return callOptions().filter((c) => c !== JOKER && !suits.has(suit(c)) && suits.add(suit(c)));
+}
 
 /** The card to call: the one picked, or the likeliest until one is. */
 const currentCall = () => state.called ?? likelyCalls()[0];
@@ -243,14 +253,15 @@ function render() {
   const called = currentCall();
   callButtons.forEach((b, i) => {
     const c = likely[i];
+    b.hidden = c === undefined; // the whole suit is in hand
+    if (b.hidden) return;
     b.dataset.card = c;
-    b.innerHTML = cardFace(c);
-    b.setAttribute('aria-label', cardName(c));
+    b.textContent = cardName(c);
     b.className = suitOf(c) > 1 ? 'red' : '';
     b.setAttribute('aria-pressed', c === called);
   });
   const others = callOptions().filter((c) => !likely.includes(c));
-  $('other-call').replaceChildren(new Option('Other…', ''), ...others.map((c) => new Option(cardName(c), c)));
+  $('other-call').replaceChildren(new Option('Other', ''), ...others.map((c) => new Option(cardName(c), c)));
   $('other-call').value = others.includes(called) ? called : '';
   $('other-call').classList.toggle('chosen', $('other-call').value !== '');
   $('run').disabled = !full;

@@ -51,15 +51,15 @@ button:disabled { opacity: .35; cursor: default; }
   .all-ranks { gap: 12px; }
   .all-ranks .suit { grid-template-columns: repeat(7, 1fr); }
 }
-.suit button, #calls button { padding: 2px 0; line-height: 1.1; font-size: 15px; min-width: 0; }
-.suit small, #calls small { display: block; font-size: 13px; }
+.suit button { padding: 2px 0; line-height: 1.1; font-size: 15px; min-width: 0; }
+.suit small { display: block; font-size: 13px; }
 .red { color: var(--red); }
 .joker { justify-self: start; padding: 0 16px; }
 [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .choices { display: flex; gap: 6px; flex-wrap: wrap; }
 .choices button { flex: 1; padding: 0 10px; white-space: nowrap; }
-#calls { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px 4px; }
-select { grid-column: 1 / -1; padding: 0 10px; }
+#calls > * { padding: 0 4px; } /* fits one row on the narrowest phones */
+select { padding: 0 10px; }
 select.chosen { background: var(--accent); border-color: var(--accent); color: #fff; }
 select option { background: var(--surface); color: var(--text); }
 .primary { width: 100%; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
