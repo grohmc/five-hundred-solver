@@ -87,6 +87,7 @@ tr.best td { font-weight: 700; }
 details { margin-top: 20px; }
 summary { padding: 10px 0; cursor: pointer; } /* tall enough for a finger */
 summary h3 { display: inline; }
+summary .info { margin-left: 8px; }
 summary:focus-visible { outline: 2px solid var(--bar); outline-offset: 2px; border-radius: 4px; }
 details p { margin: 0 0 8px; }
 .info { position: relative; width: 18px; height: 18px; min-height: 0; padding: 0; border-color: currentColor; border-radius: 50%; background: none; color: var(--muted); font: italic 600 12px/1 Georgia, serif; }
