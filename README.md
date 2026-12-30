@@ -1,8 +1,8 @@
 # Five Hundred Solver
 
-Enter ten cards, trump and the card you'll call (or set a fixed partner under the cog). The app simulates 10,000 random deals
-(100 to 100,000, set under the cog) and shows how many tricks you take and the expected
-points for each bid, and which cards most often take tricks from you.
+Enter ten cards, trump and the card you'll call (or set a fixed partner under the cog). The app simulates random deals 
+and shows how many tricks you take and the expected
+points for each bid.
 
     ./build.sh     # first time and after changing the engine (needs Rust + wasm32-unknown-unknown)
     ./serve.sh     # then open http://localhost:8500
@@ -29,6 +29,5 @@ points for each bid, and which cards most often take tricks from you.
 - `engine/` (Rust, no dependencies): `cards.rs` rules and scoring, `solver.rs` exact
   play with all hands visible, `discard.rs` what to bury, `sim.rs` random deals,
   `wasm.rs` browser interface.
+- The discard wight tuning is done by `engine/examples/tune.rs`.
 - `web/`: static app. Web Workers share the games out between CPU cores.
-- The discard uses only the bidder's 13 cards. Its weights come from
-  `cargo run --release --example tune`.
