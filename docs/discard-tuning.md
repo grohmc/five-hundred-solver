@@ -1,12 +1,12 @@
 # Tuning the discard weights
 
 After picking up the kitty, the bidder has 13 cards and must bury three.
-`choose()` in [`discard.rs`](../src/discard.rs) decides which, by scoring every
+`choose()` in [`discard.rs`](../engine/src/discard.rs) decides which, by scoring every
 sensible set of ten cards to keep and taking the best:
 
     score = weight 0 × feature 0 + weight 1 × feature 1 + ...
 
-`tune.rs` finds the weights by solving many hands and fitting to the results.
+[`tune.rs`](../engine/examples/tune.rs) finds the weights by solving many hands and fitting to the results.
 Solving every option inside the app would be far slower, and the solver sees all
 hands, which the bidder can't. The rule sees only the bidder's 13 cards and whether
 a partner holds the called card.
