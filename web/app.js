@@ -5,12 +5,13 @@ const RANKS = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 const JOKER = 52;
 const [MIN_GAMES, MAX_GAMES] = [100, 100000]; // the slider in index.html runs over their log10, 2 to 5
 const PLAYERS = [4, 5];
-const JOKER_CALLS = { never: 'Never', allowed: 'Allowed' }; // whether the joker can be the called card: see possibleCalls()
+const JOKER_CALLS = { never: 'Never', tens: '10 bids', allowed: 'Allowed' }; // when the joker can be the called card: see possibleCalls() and run()
 const THREATS = 8; // cards listed under "Cards to watch"
 // How the games are shared between the calls: see run().
 const FIRST_ROUND = 0.025; // of all games, for each call
 const FIRST_ROUND_MIN = 20;
 const CLEARLY_BEHIND = 2; // standard errors
+const JOKER_SHARE = 0.1; // of all games, the least the joker gets when it's only for 10 bids
 const NO_ENGINE = 'Could not load the engine. Run ./build.sh, then reload.';
 const FIXED_PARTNER = 255; // sent to the engine instead of a called card
 const $ = (id) => document.getElementById(id);
@@ -161,7 +162,7 @@ function longestSuit() {
 const currentTrump = () => state.trump ?? longestSuit();
 
 /**
- * The calls to try. If the joker can be called and isn't in hand, it's taken to be the best call.
+ * The calls to try. If the joker can be called for any bid and isn't in hand, it's taken to be the best call.
  * Otherwise they are the highest card missing from each suit, as a lower one is never better.
  * The engine knows that the left bower belongs to the trump suit.
  */
@@ -177,7 +178,7 @@ const fixedPartner = () => state.fixed && state.players === 4;
 /** Whether the partner must play the called card on the first trick of its suit. The setting is kept, but unused, with a fixed partner. */
 const forcedCall = () => state.forced && !fixedPartner();
 
-/** Whether the joker can be the called card, as a key of JOKER_CALLS. The setting is kept, but unused, with a fixed partner. */
+/** When the joker can be the called card, as a key of JOKER_CALLS. The setting is kept, but unused, with a fixed partner. */
 const jokerCalls = () => (fixedPartner() ? 'never' : state.jokerCalls);
 
 function render() {
@@ -217,13 +218,18 @@ function stop(message) {
   $('run').textContent = 'Simulate';
 }
 
+const sum = (values) => values.reduce((a, b) => a + b, 0);
+
 /** The mean of `value` over a tally of games by tricks taken, and its standard error. */
 function average(tricks, value = (t) => t) {
-  const n = tricks.reduce((a, b) => a + b, 0);
-  const mean = tricks.reduce((sum, k, t) => sum + k * value(t), 0) / n;
-  const variance = tricks.reduce((sum, k, t) => sum + k * (value(t) - mean) ** 2, 0) / n;
+  const n = sum(tricks);
+  const mean = sum(tricks.map((k, t) => k * value(t))) / n;
+  const variance = sum(tricks.map((k, t) => k * (value(t) - mean) ** 2)) / n;
   return { mean, error: Math.sqrt(variance / n) };
 }
+
+/** The mean net points for a bid over a tally of games by tricks taken, and its standard error. */
+const netPoints = (tricks, trump, bid) => average(tricks, (t) => engine.score(trump, bid, t) - engine.defender_points(t));
 
 /** The calls that could still take the most tricks, the leader first. */
 function contenders(calls) {
@@ -232,9 +238,19 @@ function contenders(calls) {
   return [best, ...close].map((c) => c.call);
 }
 
+/** Whether a 10 bid with its own call could still be the best bid, against the lower bids with `call` and not bidding. */
+function tenInContention(ten, call, trump) {
+  const { mean, error } = netPoints(ten.tricks, trump, 10);
+  const others = [{ mean: 0, error: 0 }, ...[6, 7, 8, 9].map((bid) => netPoints(call.tricks, trump, bid))];
+  return others.every((o) => o.mean - mean <= CLEARLY_BEHIND * Math.hypot(o.error, error));
+}
+
 /**
  * Play the games, sharing them between the calls. Each call starts with a few. After every round the ones
  * clearly behind drop out and the rest double their games, so most go to the call that ends up on screen.
+ *
+ * If the joker can only be called for 10 bids, it plays alongside but isn't compared with the others, as it
+ * would always win. Once it has JOKER_SHARE of the games, it goes on only while its 10 bid could be the best bid.
  */
 function run() {
   if (!engine) return stop(NO_ENGINE);
@@ -244,9 +260,11 @@ function run() {
   const hand = [...state.hand];
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
   const count = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
-  let calls = (fixedPartner() ? [FIXED_PARTNER] : possibleCalls(hand, players, trump))
-    .map((called) => ({ called, tricks: Array(11).fill(0), lost: Array(JOKER + 1).fill(0), alone: 0 }));
-  let [played, each, running] = [0, 0, 0]; // games in all, games for each remaining call, busy workers
+  const tally = (called) => ({ called, tricks: Array(11).fill(0), lost: Array(JOKER + 1).fill(0), alone: 0 });
+  let calls = (fixedPartner() ? [FIXED_PARTNER] : possibleCalls(hand, players, trump)).map(tally);
+  const ten = jokerCalls() === 'tens' && !state.hand.has(JOKER) ? tally(JOKER) : null; // the call for 10 bids, if it has its own
+  let playing = ten ? [...calls, ten] : calls;
+  let [played, each, running] = [0, 0, 0]; // games in all, games for each call still playing, busy workers
   const started = performance.now();
   $('results').hidden = true;
   $('run').textContent = 'Stop';
@@ -256,22 +274,24 @@ function run() {
   $('status').textContent = 'Dealing…';
 
   const playRound = () => {
-    if (total - played < calls.length) calls = calls.slice(0, 1); // too few left to go round
-    const share = Math.floor((total - played) / calls.length);
+    if (total - played < playing.length) playing = calls = calls.slice(0, 1); // too few left to go round
+    const share = Math.floor((total - played) / playing.length);
     const round = each || Math.max(FIRST_ROUND_MIN, Math.round(total * FIRST_ROUND));
     const from = each;
-    each += calls.length > 1 ? Math.min(share, round) : share;
+    each += playing.length > 1 ? Math.min(share, round) : share;
     running = count;
     workers.forEach((w, i) => w.postMessage({
-      hand, players, trump, calls: calls.map((c) => c.called), forced, seed, from: from + i, to: each, step: count,
+      hand, players, trump, calls: playing.map((c) => c.called), forced, seed, from: from + i, to: each, step: count,
     }));
   };
   const endRound = () => {
     calls = contenders(calls);
+    const tenPlays = playing.includes(ten) && (each < total * JOKER_SHARE || tenInContention(ten, calls[0], trump));
+    playing = tenPlays ? [...calls, ten] : calls;
     if (played < total) return playRound();
     stop(`${total.toLocaleString()} games in ${((performance.now() - started) / 1000).toFixed(1)} s`);
     $('progress').hidden = false; // leave the full bar up until something changes
-    show({ ...calls[0], players, trump });
+    show({ call: calls[0], ten: ten ?? calls[0], players, trump });
   };
   workers = Array.from({ length: count }, () => {
     const w = new Worker('worker.js');
@@ -280,12 +300,12 @@ function run() {
       if (data.error) return stop(data.error);
       data.batch.forEach((results, i) => {
         for (const r of results) {
-          calls[i].tricks[r & 15]++;
-          if (r & 16) calls[i].alone++;
+          playing[i].tricks[r & 15]++;
+          if (r & 16) playing[i].alone++;
         }
         played += results.length;
       });
-      data.lost?.forEach((cards, i) => cards.forEach((n, c) => { calls[i].lost[c] += n; }));
+      data.lost?.forEach((cards, i) => cards.forEach((n, c) => { playing[i].lost[c] += n; }));
       $('progress').value = played;
       $('status').textContent = `${played.toLocaleString()} of ${total.toLocaleString()} games`;
       if (data.done && --running === 0) endRound();
@@ -300,14 +320,18 @@ function run() {
 const pct = (x) => (x > 0 && x < 0.01 ? '<1%' : x < 1 && x > 0.99 ? '>99%' : `${Math.round(x * 100)}%`);
 const signed = (x) => (Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '') + Math.abs(Math.round(x));
 
-function show({ called, tricks, lost, alone, players, trump }) {
-  const total = tricks.reduce((a, b) => a + b, 0); // fewer than were played if several calls were tried
+/** Show the games of `call`, and those of `ten` for a 10 bid. They are the same unless 10 bids have their own call. */
+function show({ call, ten, players, trump }) {
   const bids = [6, 7, 8, 9, 10].map((bid) => {
-    const { mean, error } = average(tricks, (t) => engine.score(trump, bid, t) - engine.defender_points(t));
-    const makes = tricks.slice(bid).reduce((a, b) => a + b, 0) / total;
-    return { bid, worth: engine.score(trump, bid, bid), makes, mean, margin: 1.96 * error };
+    const by = bid === 10 ? ten : call;
+    const { mean, error } = netPoints(by.tricks, trump, bid);
+    const makes = sum(by.tricks.slice(bid)) / sum(by.tricks);
+    return { bid, by, worth: engine.score(trump, bid, bid), makes, mean, margin: 1.96 * error };
   });
-  const best = bids.reduce((a, b) => (b.mean > a.mean ? b : a));
+  const best = bids.reduce((a, b) => (b.mean > a.mean ? b : a)); // the lowest if equal
+  // Everything outside the table is about the call for the best bid.
+  const { called, tricks, lost, alone } = best.mean > 0 ? best.by : call;
+  const total = sum(tricks); // fewer than were played if several calls were tried
   const taken = average(tricks).mean.toFixed(1);
   const defenders = average(tricks, engine.defender_points).mean.toFixed(1);
   const fixed = called === FIXED_PARTNER;
@@ -321,15 +345,17 @@ function show({ called, tricks, lost, alone, players, trump }) {
   $('bids').replaceChildren(...bids.map((b) => {
     const tr = document.createElement('tr');
     if (b === best && b.mean > 0) tr.className = 'best';
-    for (const text of [`${b.bid}${symbol}`, ...(fixed ? [] : [cardName(called)]), b.worth, pct(b.makes), `${signed(b.mean)} ± ${Math.round(b.margin)}`]) {
+    for (const text of [`${b.bid}${symbol}`, ...(fixed ? [] : [cardName(b.by.called)]), b.worth, pct(b.makes), `${signed(b.mean)} ± ${Math.round(b.margin)}`]) {
       tr.insertCell().textContent = text;
     }
     return tr;
   }));
+  const ownTen = ten !== call;
   $('note').textContent = `Net points are yours minus the defenders’, who get 10 per trick (${defenders} on average here). `
-    + (fixed ? '' : (called === JOKER ? 'JK was the only call tried, as it’s the strongest card you lack. '
-      : `Of the calls tried, the highest card you lack in each suit, ${cardName(called)} took the most tricks. These results are from its ${total.toLocaleString()} games. `)
-      + `It was in the kitty in ${pct(alone / total)} of games, and you played those alone. `)
+    + (fixed ? '' : (call.called === JOKER ? 'JK was the only call tried, as it’s the strongest card you lack. '
+      : `Of the calls tried${ownTen ? ' for bids up to 9' : ''}, the highest card you lack in each suit, ${cardName(call.called)} took the most tricks. These results are from its ${sum(call.tricks).toLocaleString()} games. `)
+      + (ownTen ? `A 10 bid calls JK, the strongest card you lack, and has ${sum(ten.tricks).toLocaleString()} games of its own. ` : '')
+      + `${cardName(called)} was in the kitty in ${pct(alone / total)} of its games, and you played those alone. `)
     + `The ± is the 95% margin from the number of games. All ${players} players play perfectly with every hand visible, so real games will vary.`;
   chart(tricks, total);
   const threats = lost.map((n, c) => ({ n, c })).filter(({ n }) => n).sort((a, b) => b.n - a.n).slice(0, THREATS);

@@ -18,9 +18,9 @@ expected points for each bid.
 - The partner must play the called card on the first trick of its suit, and can't lead that suit
   without leading the called card first. When they can't follow suit they can play anything.
   Setting the called card to Free under the cog turns this off.
-- The joker can't be called unless Joker calls is set to Allowed under the cog. A called joker
-  counts as a trump, so when forced it falls the first time trumps are led. In no trump it has
-  no suit, so it's never forced.
+- The joker can't be called unless Joker calls under the cog is set to 10 bids (only a 10 bid
+  can call it) or Allowed (any bid can). A called joker counts as a trump, so when forced it
+  falls the first time trumps are led. In no trump it has no suit, so it's never forced.
 - With a fixed partner (4 players only, chosen under the cog), it's the player opposite instead
   and no card is called.
 - No trump: the joker beats everything, can only be played when out of the suit led,
@@ -44,7 +44,7 @@ The app tries the highest card you lack in each suit and shows the one that take
 tricks on average. Bowers count as trumps: with spades as trump and the jack of spades in
 hand, the highest spade is the jack of clubs.
 
-If the joker can be called and you don't hold it, it's the only call tried. On 250 random hands
+If any bid can call the joker and you don't hold it, it's the only call tried. On 250 random hands
 without it, the joker took more tricks than the best other call by about 0.4 in a suit (0.5 with
 5 players) and 1.1 in no trump, and was never behind by more than chance.
 
@@ -61,3 +61,25 @@ games equally, and left more of them for the call on screen, so its margins are 
 | 10,000 | under 0.005 (equal split: the same) | 77% suit, 67% no trump (equal split: 25%) |
 
 Trying each call on 5% of the games and then playing only the leader lost 3 to 6 times as many tricks.
+
+### Calling the joker for 10 bids only
+
+If you don't hold the joker, the 10 row of the results is for calling it and the other rows are
+for the best other call. The 10 bid is only recommended if it has more expected net points than
+every lower bid. The chart, average tricks and cards to watch are for the recommended bid's call.
+
+The joker plays the same rounds as the other calls but isn't compared with them, as it would
+always win. Once it has had 10% of the games it stops, unless its 10 bid could still be the best
+bid (not more than 2 standard errors behind any lower bid, or behind not bidding).
+
+The 10% is a compromise. Average margins (±) with 10,000 games, on 48 suit hands (4 players):
+
+| Joker's share | Best bid up to 9 | 10 bid |
+|---|---|---|
+| No minimum (3% on average) | 3.7 | 46 |
+| At least 10% | 3.9 | 23 |
+| At least 20% | 4.2 | 16 |
+| Equal split between all five calls | 6.8 | 16 |
+
+On 192 hands without the joker, no other call took all ten tricks more often than the joker by
+more than chance.
