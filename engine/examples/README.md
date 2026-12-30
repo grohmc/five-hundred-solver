@@ -43,9 +43,9 @@ trump belongs to no suit, so it adds nothing; it is never buried.
 ## Method
 
 1. **Deal a hand worth bidding**, call a card and add a random kitty.
-   - Suit: at least five trumps, including the joker or a bower (the jack of trumps or
-     the other jack of that color). Calls one of those it lacks, or a side ace.
-   - No trump: two or three aces. Calls the joker, or a missing ace if holding it.
+   - Suit: at least five trumps, or four including the joker or a bower. Calls one of those it lacks, or a side ace.
+   - No trump: the joker or at least one ace. Calls the joker, or a missing ace if
+     holding it.
 2. **List the sensible discards.** Within a suit the lowest cards go first, which
    leaves at most 20.
 3. **Solve each one** over the same 40 random layouts of the other hands, and average
@@ -58,24 +58,24 @@ trump belongs to no suit, so it adds nothing; it is never buried.
 
 ## Results
 
-From step 5, with 240 hands for each kind of bid:
+From step 5, with 480 hands for each kind of bid:
 
 | Mean tricks on held-out hands | Suit | No trump |
 |---|---|---|
-| The rule | 8.526 | 8.834 |
-| Best of 20 samples: solve each discard over 20 layouts, take the best | 8.514 | 8.814 |
-| Average sensible discard | 7.844 | 8.445 |
+| The rule | 8.126 | 8.103 |
+| Best of 20 samples: solve each discard over 20 layouts, take the best | 8.124 | 8.108 |
+| Average sensible discard | 7.406 | 7.689 |
 
 ## Running it
 
 From `engine/`:
 
-    cargo run --release --example tune -- suit 240
-    cargo run --release --example tune -- nt 240
+    cargo run --release --example tune -- suit 480
+    cargo run --release --example tune -- nt 480
 
 The arguments are the mode, the number of hands, and the players if not 4. These two
 commands produced the current weights and the results above; running both at once took
-about 7 minutes on an 8-core Mac.
+about 6 minutes on an 8-core Mac.
 
 `tune` only prints the weights. To use them, paste them into `discard.rs`, then run
 `cargo test` and `./build.sh`. Refit both sets after changing `features()` or the
@@ -88,5 +88,5 @@ rules of the game.
 - The weights are fitted only on 4-player hands with a called partner. Fitting 5 players
   or fixed partners separately does give different weights, but they play about the
   same: the most gained was about 0.03 tricks a hand, in no trump with a fixed partner,
-  and the rest gained less than 0.02. That isn't worth more sets of weights.
+  and the rest gained less than 0.02.
 - The features overlap, so a single weight says little on its own.

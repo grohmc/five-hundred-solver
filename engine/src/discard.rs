@@ -36,12 +36,12 @@ pub fn candidates(cards: &[Card], trump: usize) -> Vec<Vec<Card>> {
 }
 
 // In the order `features` lists them. Fitted on 4 players and a called partner,
-// with `tune -- suit 240` and `tune -- nt 240`, and used for every kind of game.
+// with `tune -- suit 480` and `tune -- nt 480`, and used for every kind of game.
 const SUIT_WEIGHTS: [f64; FEATURES] = [
-    0.211, 0.595, 0.164, 0.125, -0.028, 1.033, 0.405, 0.072, -0.159, -0.459, -0.041, -0.367, 0.052, 0.219,
+    0.056, 0.689, 0.208, 0.170, -0.001, 1.394, 0.596, 0.137, -0.191, -0.438, -0.044, -0.635, 0.054, 0.209,
 ];
 const NO_TRUMP_WEIGHTS: [f64; FEATURES] = [
-    0.0, 0.629, 0.116, 0.093, -0.008, 0.005, 0.122, 0.103, 0.0, -0.251, 0.017, 0.332, 0.106, 0.307,
+    0.0, 0.739, 0.159, 0.150, 0.009, -0.058, 0.091, 0.083, 0.0, -0.258, 0.006, 0.400, 0.114, 0.323,
 ];
 
 /// The ten cards to keep.

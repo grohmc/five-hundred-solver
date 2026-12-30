@@ -16,14 +16,16 @@ fn biddable(rng: &mut Rng, players: usize, nt: bool) -> (Vec<Card>, usize, Card)
         let h = d[..10].to_vec();
         let aces: Vec<Card> = (0..4).map(|s| card(s, 14)).filter(|c| !h.contains(c)).collect();
         if nt {
-            if aces.len() > 2 || aces.is_empty() { continue }
-            let call = if h.contains(&JOKER) { aces[rng.below(aces.len())] } else { JOKER };
+            let joker = h.contains(&JOKER);
+            // Needs the joker or an ace. With all five, there is nothing to call.
+            if aces.len() == if joker { 0 } else { 4 } { continue }
+            let call = if joker { aces[rng.below(aces.len())] } else { JOKER };
             return (h, NO_TRUMP, call);
         }
         let t = rng.below(4);
         let power = [JOKER, card(t, 11), card(partner_suit(t), 11)];
         let n = h.iter().filter(|&&c| effective(c, t).0 == t).count();
-        if n < 5 || !power.iter().any(|c| h.contains(c)) { continue }
+        if n < 4 || n == 4 && !power.iter().any(|c| h.contains(c)) { continue }
         let high = power.iter().copied().find(|c| !h.contains(c));
         let side: Vec<Card> = aces.into_iter().filter(|&c| suit_of(c) != t).collect();
         let call = if rng.below(2) == 0 { high } else { None }.or(side.first().copied()).or(high);
