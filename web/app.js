@@ -3,7 +3,7 @@ const SUITS = ['♠', '♣', '♦', '♥'];
 const SUIT_NAMES = ['Spades', 'Clubs', 'Diamonds', 'Hearts', 'NT'];
 const RANKS = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 const JOKER = 52;
-const [MIN_GAMES, MAX_GAMES] = [100, 100000]; // the slider in index.html runs over their log10, 2 to 5
+const [MIN_GAMES, MAX_GAMES] = [1000, 100000]; // the slider in index.html runs over their log10, 3 to 5
 const PLAYERS = [4, 5];
 // When the joker can be the called card: see possibleCalls() and run(). The keys are what's saved, so they stay the same if a label changes.
 const JOKER_CALLS = { never: 'Never', tens: '10 bids', allowed: 'Always' };

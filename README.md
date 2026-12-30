@@ -36,7 +36,7 @@ Click the cog to match your house rules.
 | Partner | Call | **Call**: whoever holds the card you call is your partner. **Fixed**: your partner sits opposite you (4 players only). |
 | Called card | Forced | **Forced**: your partner must play the called card the first time its suit is led, and can't lead that suit with any other card first. **Free**: it plays like any other card. |
 | Joker calls | Never | Whether you can call the joker: never, only on a 10 bid, or always. It counts as a trump, and in no trump your partner is never forced to play it. |
-| Games to simulate | 10,000 | 100 to 100,000. More games take longer but give more precise results. |
+| Games to simulate | 10,000 | 1,000 to 100,000. More games take longer but give more precise results. |
 
 ## Rules it plays by
 
