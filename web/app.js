@@ -13,8 +13,8 @@ const $ = (id) => document.getElementById(id);
 const suitOf = (c) => Math.floor(c / 13);
 const rankOf = (c) => c % 13 + 2;
 const rankName = (c) => RANKS[rankOf(c)] ?? String(rankOf(c));
-const cardName = (c) => (c === JOKER ? 'Joker' : rankName(c) + SUITS[suitOf(c)]);
-const cardFace = (c) => `${rankName(c)}<small>${SUITS[suitOf(c)]}</small>`; // suit below the rank
+const cardName = (c) => (c === JOKER ? 'JK' : rankName(c) + SUITS[suitOf(c)]);
+const cardFace = (c) => (c === JOKER ? 'JK' : `${rankName(c)}<small>${SUITS[suitOf(c)]}</small>`); // suit below the rank
 // Four players leave out the 2s, 3s and black 4s.
 const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
@@ -69,9 +69,13 @@ function buildInputs() {
     }
     $('hand').append(row);
   }
-  const joker = button('Joker', () => toggle(JOKER), 'joker');
+  const joker = button(cardFace(JOKER), () => toggle(JOKER));
+  joker.setAttribute('aria-label', 'Joker');
   cardButtons.set(JOKER, joker);
-  $('hand').append(joker);
+  const jokerRow = document.createElement('div');
+  jokerRow.className = 'suit'; // so it's the size of the other cards
+  jokerRow.append(joker);
+  $('hand').append(jokerRow);
 
   SUIT_NAMES.forEach((name, t) => {
     const b = button(t < 4 ? SUITS[t] : 'NT', () => change({ trump: t }), t === 2 || t === 3 ? 'red' : '');
@@ -360,7 +364,7 @@ function show({ tricks, lost, alone, total, players, trump, called }) {
   $('threats').replaceChildren(...threats.map(({ n, c }) => {
     const li = document.createElement('li');
     const red = c !== JOKER && suitOf(c) > 1;
-    li.innerHTML = `<span class="card${red ? ' red' : ''}">${c === JOKER ? '<small>Joker</small>' : cardFace(c)}</span>`;
+    li.innerHTML = `<span class="card${red ? ' red' : ''}">${cardFace(c)}</span>`;
     li.append(pct(n / total));
     return li;
   }));

@@ -54,7 +54,6 @@ button:disabled { opacity: .35; cursor: default; }
 .suit button { padding: 2px 0; line-height: 1.1; font-size: 15px; min-width: 0; }
 .suit small { display: block; font-size: 13px; }
 .red { color: var(--red); }
-.joker { justify-self: start; padding: 0 16px; }
 [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .choices { display: flex; gap: 6px; flex-wrap: wrap; }
 .choices button { flex: 1; padding: 0 10px; white-space: nowrap; }
@@ -86,7 +85,6 @@ tr.best td { font-weight: 700; }
 #threats { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
 .card { display: grid; place-content: center; min-height: 44px; margin-bottom: 4px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; line-height: 1.1; font-size: 15px; }
 .card small { display: block; font-size: 13px; }
-.card small:only-child { font-size: 11px; } /* "Joker" on narrow phones */
 .titled { display: flex; gap: 8px; align-items: center; margin: 20px 0 8px; }
 .titled h3 { margin: 0; }
 .info { position: relative; width: 18px; height: 18px; min-height: 0; padding: 0; border-color: currentColor; border-radius: 50%; background: none; color: var(--muted); font: italic 600 12px/1 Georgia, serif; }
