@@ -2,7 +2,7 @@
 
 Enter ten cards, trump and the card you'll call (or set a fixed partner under the cog). The app simulates 10,000 random deals
 (100 to 100,000, set under the cog) and shows how many tricks you take and the expected
-points for each bid.
+points for each bid, and which cards most often take tricks from you.
 
     ./build.sh     # first time and after changing the engine (needs Rust + wasm32-unknown-unknown)
     ./serve.sh     # then open http://localhost:8500

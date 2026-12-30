@@ -158,6 +158,77 @@ impl Solver {
         v as u32
     }
 
+    /// The defenders' cards that win a trick, in order, in one perfectly played game.
+    /// Call it straight after `solve`, with the same hands and leader and its result.
+    /// Where several plays are equally good, it takes the one the search tries first.
+    pub fn losses(&mut self, hands: &[Vec<Card>], mut leader: usize, tricks: u32) -> Vec<Card> {
+        // The solver numbers each suit's cards from the lowest one dealt.
+        let mut cards: [Vec<Card>; 5] = Default::default();
+        for &c in hands.iter().flatten() {
+            cards[effective(c, self.trump).0].push(c);
+        }
+        for suit in &mut cards {
+            suit.sort_by_key(|&c| effective(c, self.trump).1);
+        }
+        let mut lost = vec![];
+        let mut v = tricks as i32;
+        for n in (1..=hands[0].len() as i32).rev() {
+            if v == n {
+                break; // the bidding side takes the rest
+            }
+            let mut t = Trick { led: 0, suit: 0, rank: 0, winner: leader };
+            let mut played = [(0u8, 0u8); MAX_PLAYERS];
+            let mut p = leader;
+            for pos in 0..self.players {
+                let (moves, count) = if pos == 0 { self.leads(p, NO_MOVE) } else { self.replies(pos, p, &t) };
+                for (i, m) in moves[..count].iter().enumerate() {
+                    let s = m.suit as usize;
+                    let wins = pos == 0 || self.beats(s, m.rank, &t);
+                    // Of equal cards, win with the highest, as people do.
+                    let rank = if wins { self.top_of_run(p, s, m.rank) } else { m.rank };
+                    let next = if wins { Trick { led: m.led as usize, suit: s, rank, winner: p } } else { t };
+                    played[pos] = (m.suit, rank);
+                    self.hand[p][s] ^= 1 << rank;
+                    self.lens -= one(p, s);
+                    // Does this play keep the result? The last option must.
+                    let good = i + 1 == count || {
+                        let need = if self.att[p] { v } else { v + 1 };
+                        self.follow(pos + 1, self.after(p), next, &mut played, n, need).0 == self.att[p]
+                    };
+                    if good {
+                        t = next;
+                        break;
+                    }
+                    self.hand[p][s] ^= 1 << rank;
+                    self.lens += one(p, s);
+                }
+                p = self.after(p);
+            }
+            for &(s, r) in &played[..self.players] {
+                self.rem[s as usize] ^= 1 << r;
+            }
+            if self.att[t.winner] {
+                v -= 1;
+            } else {
+                lost.push(cards[t.suit][t.rank as usize]);
+            }
+            leader = t.winner;
+        }
+        lost
+    }
+
+    /// The highest card in player `p`'s hand that is as good as the one of rank `r`.
+    fn top_of_run(&self, p: usize, s: usize, mut r: u8) -> u8 {
+        loop {
+            let above = self.rem[s] >> r >> 1;
+            let next = r + 1 + above.trailing_zeros() as u8;
+            if above == 0 || self.hand[p][s] >> next & 1 == 0 {
+                return r;
+            }
+            r = next;
+        }
+    }
+
     /// Renumber a suit's cards 0, 1, 2... from the lowest one dealt.
     fn compact(&mut self, s: usize) {
         let all = self.rem[s];
@@ -552,7 +623,7 @@ fn push(out: &mut Moves, m: Play) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cards::{deck, JOKER, NO_TRUMP};
+    use crate::cards::{card, deck, JOKER, NO_TRUMP};
     use crate::sim::Rng;
 
     /// Deliberately naive reference: plain minimax written straight from the rules.
@@ -594,6 +665,22 @@ mod tests {
     }
 
     #[test]
+    fn names_the_cards_that_beat_the_bidder() {
+        // Spades are trump. The defender on the left holds the ace and king of hearts:
+        // the ace gets the credit for the first trick, then the king.
+        let hands = vec![
+            vec![card(3, 12), card(3, 10), JOKER],
+            vec![card(3, 14), card(3, 13), card(1, 5)],
+            vec![card(3, 5), card(3, 6), card(3, 7)],
+            vec![card(2, 5), card(2, 6), card(2, 7)],
+        ];
+        let mut sv = Solver::new();
+        let v = sv.solve(&hands, 0, 0, &[true, false, true, false]);
+        assert_eq!(v, 1);
+        assert_eq!(sv.losses(&hands, 0, v), [card(3, 14), card(3, 13)]);
+    }
+
+    #[test]
     fn matches_brute_force() {
         let mut rng = Rng::new(7);
         let mut solver = Solver::new();
@@ -617,6 +704,11 @@ mod tests {
             let want = brute(&mut hands, trump, leader, &att, &mut vec![], 9);
             assert_eq!(solver.solve(&hands, trump, leader, &att), want, "deal {i} {hands:?} trump {trump} leader {leader} {att:?}");
             seen[want as usize] += 1;
+            let lost = solver.losses(&hands, leader, want);
+            assert_eq!(lost.len(), n - want as usize, "deal {i}");
+            for (j, c) in lost.iter().enumerate() {
+                assert!(!lost[..j].contains(c) && (0..players).any(|p| !att[p] && hands[p].contains(c)), "deal {i} {lost:?}");
+            }
         }
         assert!(seen[..4].iter().all(|&x| x > 50), "{seen:?}");
     }

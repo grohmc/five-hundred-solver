@@ -6,12 +6,20 @@ use std::cell::{Cell, RefCell};
 
 thread_local! {
     static INPUT: Cell<[u8; 10]> = const { Cell::new([0; 10]) };
+    static LOST: Cell<[u8; 10]> = const { Cell::new([0; 10]) };
     static SOLVER: RefCell<Solver> = RefCell::new(Solver::new());
 }
 
 #[no_mangle]
 pub extern "C" fn input() -> *mut u8 {
     INPUT.with(|i| i.as_ptr() as *mut u8)
+}
+
+/// The cards that won the defenders' tricks in the last game: one for each trick
+/// the bidding side did not take.
+#[no_mangle]
+pub extern "C" fn lost() -> *const u8 {
+    LOST.with(|l| l.as_ptr() as *const u8)
 }
 
 /// Passed instead of a called card when the partner is the player opposite.
@@ -27,6 +35,9 @@ pub extern "C" fn play_game(players: u32, trump: u32, called: u32, seed: u32, in
         return -1;
     }
     let o = SOLVER.with(|s| sim::play(&mut s.borrow_mut(), &hand, players, trump as usize, card, seed, index));
+    let mut lost = [0; 10];
+    lost[..o.lost.len()].copy_from_slice(&o.lost);
+    LOST.with(|l| l.set(lost));
     o.tricks as i32 + if o.alone { 16 } else { 0 }
 }
 

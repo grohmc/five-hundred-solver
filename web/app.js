@@ -6,6 +6,7 @@ const JOKER = 52;
 const NO_TRUMP = 4;
 const [MIN_GAMES, MAX_GAMES] = [100, 100000]; // the slider in index.html runs over their log10, 2 to 5
 const PLAYERS = [4, 5];
+const THREATS = 8; // cards listed under "Cards to watch"
 const FIXED_PARTNER = 255; // sent to the engine instead of a called card
 const $ = (id) => document.getElementById(id);
 
@@ -286,6 +287,7 @@ function run() {
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
   const count = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
   const tricks = Array(11).fill(0);
+  const lost = Array(JOKER + 1).fill(0);
   let [played, alone, running] = [0, 0, count];
   const started = performance.now();
   $('results').hidden = true;
@@ -303,13 +305,14 @@ function run() {
         tricks[r & 15]++;
         if (r & 16) alone++;
       }
+      data.lost?.forEach((n, c) => { lost[c] += n; });
       played += data.batch.length;
       $('progress').value = played;
       $('status').textContent = `${played.toLocaleString()} of ${total.toLocaleString()} games`;
       if (data.done && --running === 0) {
         stop(`${total.toLocaleString()} games in ${((performance.now() - started) / 1000).toFixed(1)} s`);
         $('progress').hidden = false; // leave the full bar up until something changes
-        show({ tricks, alone, total, players, trump, called });
+        show({ tricks, lost, alone, total, players, trump, called });
       }
     };
     w.postMessage({ hand, players, trump, called, seed, from, step: count, total });
@@ -322,7 +325,7 @@ function run() {
 const pct = (x) => (x > 0 && x < 0.01 ? '<1%' : x < 1 && x > 0.99 ? '>99%' : `${Math.round(x * 100)}%`);
 const signed = (x) => (Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '') + Math.abs(Math.round(x));
 
-function show({ tricks, alone, total, players, trump, called }) {
+function show({ tricks, lost, alone, total, players, trump, called }) {
   const bids = [6, 7, 8, 9, 10].map((bid) => {
     const points = tricks.map((_, t) => engine.score(trump, bid, t) - engine.defender_points(t));
     const mean = tricks.reduce((sum, n, t) => sum + n * points[t], 0) / total;
@@ -352,6 +355,15 @@ function show({ tricks, alone, total, players, trump, called }) {
     + (fixed ? '' : `Your called card was in the kitty in ${pct(alone / total)} of games, and you played those alone. `)
     + `The ± is the 95% margin from the number of games. All ${players} players play perfectly with every hand visible, so real games will vary.`;
   chart(tricks, total);
+  const threats = lost.map((n, c) => ({ n, c })).filter(({ n }) => n).sort((a, b) => b.n - a.n).slice(0, THREATS);
+  $('threats-section').hidden = !threats.length;
+  $('threats').replaceChildren(...threats.map(({ n, c }) => {
+    const li = document.createElement('li');
+    const red = c !== JOKER && suitOf(c) > 1;
+    li.innerHTML = `<span class="card${red ? ' red' : ''}">${c === JOKER ? '<small>Joker</small>' : cardFace(c)}</span>`;
+    li.append(pct(n / total));
+    return li;
+  }));
   $('results').hidden = false;
   $('results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }

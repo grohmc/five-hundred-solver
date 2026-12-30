@@ -51,6 +51,8 @@ pub struct Outcome {
     pub tricks: u32,
     /// The called card was in the kitty, so the bidder had no partner.
     pub alone: bool,
+    /// The defenders' cards that won tricks.
+    pub lost: Vec<Card>,
 }
 
 /// A hand is playable if it has ten different real cards and calls one it lacks.
@@ -75,7 +77,8 @@ pub fn play(sv: &mut Solver, hand: &[Card], players: usize, trump: usize, called
     let kept = choose(&all, trump, called.filter(|_| !alone));
     let att = called.map_or_else(|| vec![true, false, true, false], |c| sides(&others, c));
     let hands: Vec<_> = std::iter::once(kept).chain(others).collect();
-    Outcome { tricks: sv.solve(&hands, trump, 0, &att), alone }
+    let tricks = sv.solve(&hands, trump, 0, &att);
+    Outcome { tricks, alone, lost: sv.losses(&hands, 0, tricks) }
 }
 
 #[cfg(test)]

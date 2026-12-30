@@ -9,18 +9,20 @@ onmessage = async ({ data: { hand, players, trump, called, seed, from, step, tot
     }
     new Uint8Array(engine.memory.buffer, engine.input(), 10).set(hand);
     let batch = [];
+    const lost = Array(53).fill(0); // by card: games in which it won the defenders a trick
     let sent = performance.now();
     for (let i = from; i < total; i += step) {
       const r = engine.play_game(players, trump, called, seed, i);
       if (r < 0) throw new Error('The engine rejected this hand.');
       batch.push(r);
+      for (const c of new Uint8Array(engine.memory.buffer, engine.lost(), 10 - (r & 15))) lost[c]++;
       if (performance.now() - sent > 100) {
         postMessage({ batch });
         batch = [];
         sent = performance.now();
       }
     }
-    postMessage({ batch, done: true });
+    postMessage({ batch, lost, done: true });
   } catch (e) {
     postMessage({ error: e.message });
   }
