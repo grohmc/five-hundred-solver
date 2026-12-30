@@ -89,4 +89,7 @@ rules of the game.
   or fixed partners separately does give different weights, but they play about the
   same: the most gained was about 0.03 tricks a hand, in no trump with a fixed partner,
   and the rest gained less than 0.02.
+- The fit lets the partner keep the called card back. When it must go on the first trick of
+  its suit (the app's default), the weights still pick discards as good as the best of 20
+  samples, to within about 0.03 tricks a hand (96 hands for each kind of bid).
 - The features overlap, so a single weight says little on its own.

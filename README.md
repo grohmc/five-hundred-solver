@@ -15,6 +15,9 @@ points for each bid.
   Everyone still gets ten cards, with 3 in the kitty.
 - The bidder picks up the kitty, buries three and leads the first trick.
 - Whoever holds the called card is the partner. If it was in the kitty, the bidder plays alone.
+- The partner must play the called card on the first trick of its suit, and can't lead that suit
+  without leading the called card first. When they can't follow suit they can play anything.
+  Setting the called card to Free under the cog turns this off.
 - With a fixed partner (4 players only, chosen under the cog), it's the player opposite instead
   and no card is called.
 - No trump: the joker beats everything, can only be played when out of the suit led,

@@ -25,16 +25,17 @@ pub extern "C" fn lost() -> *const u8 {
 /// Passed instead of a called card when the partner is the player opposite.
 const FIXED_PARTNER: u32 = 255;
 
+/// `forced` is 1 if a partner must play the called card on the first trick of its suit, otherwise 0.
 /// Tricks taken, plus 16 if the bidder was alone, or -1 for invalid input.
 #[no_mangle]
-pub extern "C" fn play_game(players: u32, trump: u32, called: u32, seed: u32, index: u32) -> i32 {
+pub extern "C" fn play_game(players: u32, trump: u32, called: u32, forced: u32, seed: u32, index: u32) -> i32 {
     let hand = INPUT.with(|i| i.get());
     let players = players as usize;
     let card = (called != FIXED_PARTNER).then_some(called as u8);
     if (card.is_some() && called > cards::JOKER as u32) || !sim::valid(&hand, players, trump as usize, card) {
         return -1;
     }
-    let o = SOLVER.with(|s| sim::play(&mut s.borrow_mut(), &hand, players, trump as usize, card, seed, index));
+    let o = SOLVER.with(|s| sim::play(&mut s.borrow_mut(), &hand, players, trump as usize, card, forced != 0, seed, index));
     let mut lost = [0; 10];
     lost[..o.lost.len()].copy_from_slice(&o.lost);
     LOST.with(|l| l.set(lost));

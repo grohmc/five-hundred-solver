@@ -7,6 +7,10 @@
 //! cards of each suit in each hand and the same owners of those high cards:
 //! it does not matter who holds which of the cards below them.
 //!
+//! A house rule can force the called card onto the first trick of its suit. Until it
+//! falls it is not interchangeable with its holder's other cards, so the table also
+//! matches whether it is still held and how many of the holder's cards are above it.
+//!
 //! Suits 0..=3 are the real ones; suit 4 holds only the no-trump joker.
 
 use crate::cards::{effective, Card, MAX_PLAYERS};
@@ -24,8 +28,8 @@ const NOTHING: Cut = [15; 4];
 
 #[derive(Clone, Copy)]
 struct Entry {
-    /// Suit lengths, from `Solver::lens`.
-    lens: u64,
+    /// Suit lengths and the state of the called card, from `Solver::key`.
+    key: u64,
     /// Owners of the cards that mattered: `Solver::owners` must equal `high` on the bits in `mask`.
     high: u64,
     mask: u64,
@@ -64,6 +68,9 @@ pub struct Solver {
     rem: [u16; 5],
     att: [bool; MAX_PLAYERS],
     trump: usize,
+    /// The card that must go on the first trick of its suit: its holder's seat, its suit
+    /// and its bit. The bit is 0 if there is no such card.
+    called: (usize, usize, u16),
     /// Cards of suits 0..=2 in each hand, 4 bits each. With the hand size, that fixes suit 3 too.
     lens: u64,
     /// pattern[suit][mask]: the same for all masks whose cards have the same owners in
@@ -104,13 +111,14 @@ fn both(a: Cut, b: Cut) -> Cut {
 
 impl Solver {
     pub fn new() -> Self {
-        let empty = Entry { lens: 0, high: 0, mask: 0, gen: 0, place: 0, lo: 0, hi: 0, mv: NO_MOVE };
+        let empty = Entry { key: 0, high: 0, mask: 0, gen: 0, place: 0, lo: 0, hi: 0, mv: NO_MOVE };
         Solver {
             players: 4,
             hand: [[0; 5]; MAX_PLAYERS],
             rem: [0; 5],
             att: [false; MAX_PLAYERS],
             trump: 0,
+            called: (0, 0, 0),
             lens: 0,
             pattern: Default::default(),
             tt: vec![empty; 1 << TT_BITS],
@@ -120,8 +128,10 @@ impl Solver {
     }
 
     /// Tricks taken by the seats flagged in `att`. Hands must be equal in size,
-    /// one for each player.
-    pub fn solve(&mut self, hands: &[Vec<Card>], trump: usize, leader: usize, att: &[bool]) -> u32 {
+    /// one for each player. `forced` must go on the first trick of its suit: its holder
+    /// has to play it when the suit is led, and lead it before anything else in the suit.
+    /// When they can't follow suit, they are free to play anything.
+    pub fn solve(&mut self, hands: &[Vec<Card>], trump: usize, leader: usize, att: &[bool], forced: Option<Card>) -> u32 {
         self.gen += 1;
         self.trump = trump;
         self.players = hands.len();
@@ -136,6 +146,15 @@ impl Solver {
                 self.hand[p][s] |= 1 << r;
                 self.rem[s] |= 1 << r;
                 self.lens += one(p, s);
+            }
+        }
+        self.called = (0, 0, 0);
+        if let Some(c) = forced {
+            let (s, r) = effective(c, trump);
+            // The no-trump joker has no suit that could be led.
+            if let (Some(p), 0..=3) = (hands.iter().position(|h| h.contains(&c)), s) {
+                // The bit it will have once the suit is compacted.
+                self.called = (p, s, 1 << (self.rem[s] & ((1 << r) - 1)).count_ones());
             }
         }
         for s in 0..4 {
@@ -184,8 +203,9 @@ impl Solver {
                 for (i, m) in moves[..count].iter().enumerate() {
                     let s = m.suit as usize;
                     let wins = pos == 0 || self.beats(s, m.rank, &t);
-                    // Of equal cards, win with the highest, as people do.
-                    let rank = if wins { self.top_of_run(p, s, m.rank) } else { m.rank };
+                    // Of equal cards, win with the highest, as people do. The called card has no equals.
+                    let equals = self.held(p, self.called.1) == 0;
+                    let rank = if wins && equals { self.top_of_run(p, s, m.rank) } else { m.rank };
                     let next = if wins { Trick { led: m.led as usize, suit: s, rank, winner: p } } else { t };
                     played[pos] = (m.suit, rank);
                     self.hand[p][s] ^= 1 << rank;
@@ -227,6 +247,19 @@ impl Solver {
             }
             r = next;
         }
+    }
+
+    /// The called card's bit if it is in suit `s` and player `p` still holds it, otherwise 0.
+    fn held(&self, p: usize, s: usize) -> u16 {
+        if (p, s) == (self.called.0, self.called.1) { self.hand[p][s] & self.called.2 } else { 0 }
+    }
+
+    /// What a table entry must match exactly: the suit lengths and, in the four bits they
+    /// leave free, 0 once the called card is gone or 1 + its holder's cards above it.
+    fn key(&self) -> u64 {
+        let (p, s, bit) = self.called;
+        let state = if self.held(p, s) == 0 { 0 } else { 1 + (self.hand[p][s] & !(bit | (bit - 1))).count_ones() };
+        self.lens | (state as u64) << 60
     }
 
     /// Renumber a suit's cards 0, 1, 2... from the lowest one dealt.
@@ -293,6 +326,11 @@ impl Solver {
             // Length of my unbroken run from the top of the suit.
             let theirs = self.rem[s] & !mine;
             let mut run = if theirs == 0 { mine.count_ones() } else { (mine >> (top(theirs) + 1)).count_ones() };
+            // The called card has to be led first, so it must be a winner too.
+            let called = self.held(leader, s);
+            if called != 0 && theirs > called {
+                run = 0;
+            }
             if s == t {
                 trumps = run as i32;
                 runs[s] = trumps;
@@ -326,6 +364,10 @@ impl Solver {
             left -= k;
             if k > 0 && s < 4 && self.rem[s] != self.hand[leader][s] {
                 cut[s] = lowest_of_top(self.hand[leader][s], k as u32);
+                let called = self.held(leader, s);
+                if called != 0 {
+                    cut[s] = cut[s].min(called.trailing_zeros() as u8);
+                }
             }
         }
         Some(cut)
@@ -389,7 +431,8 @@ impl Solver {
         }
 
         let place = (leader as u8) << 5 | (n as u8) << 1 | (self.rem[4] != 0) as u8;
-        let hash = (self.lens ^ (place as u64) << 56 ^ self.lens >> 29).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let key = self.key();
+        let hash = (key ^ (place as u64) << 56 ^ key >> 29).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let slot = (hash >> (64 - TT_BITS)) as usize & !(WAYS - 1);
         let owners = self.owners(&[0; 4]);
         let mut hint = NO_MOVE;
@@ -398,7 +441,7 @@ impl Solver {
             if e.gen != self.gen {
                 break;
             }
-            if e.lens != self.lens || e.place != place {
+            if e.key != key || e.place != place {
                 continue;
             }
             if hint == NO_MOVE {
@@ -442,7 +485,7 @@ impl Solver {
         });
         let (lo, hi) = if result { (need as u8, n as u8) } else { (0, need as u8 - 1) };
         self.tt[slot..slot + WAYS].rotate_right(1);
-        self.tt[slot] = Entry { lens: self.lens, high, mask, gen: self.gen, place, lo, hi, mv: best };
+        self.tt[slot] = Entry { key, high, mask, gen: self.gen, place, lo, hi, mv: best };
         (result, cut)
     }
 
@@ -511,14 +554,16 @@ impl Solver {
     }
 
     /// Calls `f` with one card from each run of equivalent cards in a hand's suit.
+    /// The called card is a run of its own.
     fn each_distinct(&self, p: usize, s: usize, mut f: impl FnMut(u8)) {
         let mine = self.hand[p][s];
+        let called = self.held(p, s);
         let mut m = mine;
         while m != 0 {
             let r = m.trailing_zeros() as u8;
             m &= m - 1;
             let below = self.rem[s] & ((1u16 << r) - 1);
-            if below == 0 || mine >> top(below) & 1 == 0 {
+            if below == 0 || mine >> top(below) & 1 == 0 || called & (1 << r | 1 << top(below)) != 0 {
                 f(r);
             }
         }
@@ -533,10 +578,12 @@ impl Solver {
                 continue;
             }
             if s == 4 {
-                // No-trump joker lead: the leader names the suit to be followed.
+                // No-trump joker lead: the leader names the suit to be followed. Naming one that
+                // has run out can only help by sparing the called card. Its holder can't name its suit.
+                let out_still = self.held(self.called.0, self.called.1) != 0;
                 let mut any = false;
                 for led in 0..4 {
-                    if self.rem[led] != 0 {
+                    if (self.rem[led] != 0 || out_still) && self.held(p, led) == 0 {
                         any = true;
                         push(&mut out, Play { suit: 4, rank: 0, led: led as u8, score: 20 });
                     }
@@ -546,10 +593,14 @@ impl Solver {
                 }
                 continue;
             }
+            let called = self.held(p, s);
             let best = top(self.rem[s]) as u8;
             let holder = (0..self.players).find(|&q| self.hand[q][s] >> best & 1 == 1).unwrap_or(p);
             let ruffed = s != t && (0..self.players).any(|q| self.att[q] != side && self.hand[q][s] == 0 && self.hand[q][t] != 0);
             self.each_distinct(p, s, |r| {
+                if called != 0 && called != 1 << r {
+                    return; // the called card must be led first
+                }
                 let run_top = self.rem[s] >> r == (self.hand[p][s] >> r);
                 let mut score = -(r as i32);
                 if ruffed {
@@ -578,6 +629,7 @@ impl Solver {
         let mut out: Moves = ([Play::default(); 16], 0);
         let ours = self.att[t.winner] == self.att[p];
         let must_follow = self.hand[p][t.led] != 0;
+        let called = if must_follow { self.held(p, t.led) } else { 0 };
         for s in 0..5 {
             if self.hand[p][s] == 0 || (must_follow && s != t.led) {
                 continue;
@@ -593,6 +645,9 @@ impl Solver {
             }
             let len = self.hand[p][s].count_ones() as i32;
             self.each_distinct(p, s, |r| {
+                if called != 0 && called != 1 << r {
+                    return; // its suit is led, so the called card must be played
+                }
                 let wins = self.beats(s, r, t);
                 let mut score = -(r as i32);
                 if wins && !ours {
@@ -627,14 +682,14 @@ mod tests {
     use crate::sim::Rng;
 
     /// Deliberately naive reference: plain minimax written straight from the rules.
-    fn brute(hands: &mut [Vec<Card>], trump: usize, p: usize, att: &[bool], trick: &mut Vec<(usize, Card)>, led: usize) -> u32 {
+    fn brute(hands: &mut [Vec<Card>], trump: usize, p: usize, att: &[bool], forced: Option<Card>, trick: &mut Vec<(usize, Card)>, led: usize) -> u32 {
         if trick.len() == hands.len() {
             let power = |c: Card| {
                 let (s, r) = effective(c, trump);
                 if c == JOKER { 1000 } else if s == trump { 100 + r as i32 } else if s == led { r as i32 } else { -1 }
             };
             let w = trick.iter().max_by_key(|x| power(x.1)).unwrap().0;
-            let rest = if hands[0].is_empty() { 0 } else { brute(hands, trump, w, att, &mut vec![], 9) };
+            let rest = if hands[0].is_empty() { 0 } else { brute(hands, trump, w, att, forced, &mut vec![], 9) };
             return rest + att[w] as u32;
         }
         let mut options = vec![];
@@ -646,13 +701,18 @@ mod tests {
                 options.push((c, led));
             }
         }
+        // The first trick of the called card's suit must have the called card on it.
+        if let Some(f) = forced.filter(|f| hands[p].contains(f)) {
+            let called = effective(f, trump).0;
+            options.retain(|&(c, l)| c == f || l != called);
+        }
         let mut best: Option<u32> = None;
         for (c, l) in options {
             let i = hands[p].iter().position(|&x| x == c).unwrap();
             hands[p].remove(i);
             trick.push((p, c));
             let mut tr = trick.clone();
-            let v = brute(hands, trump, (p + 1) % hands.len(), att, &mut tr, l);
+            let v = brute(hands, trump, (p + 1) % hands.len(), att, forced, &mut tr, l);
             trick.pop();
             hands[p].insert(i, c);
             best = Some(match best {
@@ -675,7 +735,7 @@ mod tests {
             vec![card(2, 5), card(2, 6), card(2, 7)],
         ];
         let mut sv = Solver::new();
-        let v = sv.solve(&hands, 0, 0, &[true, false, true, false]);
+        let v = sv.solve(&hands, 0, 0, &[true, false, true, false], None);
         assert_eq!(v, 1);
         assert_eq!(sv.losses(&hands, 0, v), [card(3, 14), card(3, 13)]);
     }
@@ -685,6 +745,7 @@ mod tests {
         let mut rng = Rng::new(7);
         let mut solver = Solver::new();
         let mut seen = [0; 6];
+        let mut cost = 0; // tricks lost to the called card being forced
         for i in 0..3000 {
             let players = 4 + i / 5 % 2;
             let n = if i % 10 == 0 { 4 } else { 3 };
@@ -701,15 +762,65 @@ mod tests {
             let partner = rng.below(players);
             att[partner] = true; // partner == 0 means playing alone
             let leader = rng.below(players);
-            let want = brute(&mut hands, trump, leader, &att, &mut vec![], 9);
-            assert_eq!(solver.solve(&hands, trump, leader, &att), want, "deal {i} {hands:?} trump {trump} leader {leader} {att:?}");
-            seen[want as usize] += 1;
-            let lost = solver.losses(&hands, leader, want);
-            assert_eq!(lost.len(), n - want as usize, "deal {i}");
-            for (j, c) in lost.iter().enumerate() {
-                assert!(!lost[..j].contains(c) && (0..players).any(|p| !att[p] && hands[p].contains(c)), "deal {i} {lost:?}");
+            // Without a house rule, then with each of the partner's cards as the called one.
+            let calls = if partner == 0 { vec![] } else { hands[partner].clone() };
+            let mut free = 0;
+            for forced in std::iter::once(None).chain(calls.into_iter().map(Some)) {
+                let want = brute(&mut hands, trump, leader, &att, forced, &mut vec![], 9);
+                assert_eq!(solver.solve(&hands, trump, leader, &att, forced), want, "deal {i} {hands:?} trump {trump} leader {leader} {att:?} forced {forced:?}");
+                if forced.is_none() {
+                    seen[want as usize] += 1;
+                    free = want;
+                }
+                // The rule only takes choices away from the bidding side.
+                assert!(want <= free, "deal {i}");
+                cost += free - want;
+                let lost = solver.losses(&hands, leader, want);
+                assert_eq!(lost.len(), n - want as usize, "deal {i}");
+                for (j, c) in lost.iter().enumerate() {
+                    assert!(!lost[..j].contains(c) && (0..players).any(|p| !att[p] && hands[p].contains(c)), "deal {i} {lost:?}");
+                }
             }
         }
         assert!(seen[..4].iter().all(|&x| x > 50), "{seen:?}");
+        assert!(cost > 50, "the forced card cost only {cost} tricks");
+    }
+
+    #[test]
+    fn called_card_goes_on_the_first_trick_of_its_suit() {
+        // Tricks without the rule, then with it. The partner is seat 2.
+        let solve = |hands: &[Vec<Card>], trump, leader, called| {
+            let mut sv = Solver::new();
+            let att = [true, false, true, false];
+            [None, Some(called)].map(|forced| sv.solve(hands, trump, leader, &att, forced))
+        };
+        // The partner would rather play the five of hearts and let the bidder's lone king win.
+        let hands = [
+            vec![card(3, 13), card(0, 14)],
+            vec![card(3, 12), card(3, 11)],
+            vec![card(3, 14), card(3, 5)],
+            vec![card(1, 5), card(1, 6)],
+        ];
+        // A defender leads a heart, so the called ace must go on it.
+        assert_eq!(solve(&hands, NO_TRUMP, 1, card(3, 14)), [2, 1]);
+        // The partner leads, and must start hearts with the called ace.
+        assert_eq!(solve(&hands, NO_TRUMP, 2, card(3, 14)), [2, 1]);
+        // On lead with another suit to play: the called club can wait.
+        let hands = [
+            vec![card(3, 6), card(3, 7)],
+            vec![card(3, 8), card(3, 9)],
+            vec![card(1, 5), card(3, 14)],
+            vec![card(1, 14), card(1, 13)],
+        ];
+        assert_eq!(solve(&hands, NO_TRUMP, 2, card(1, 5)), [1, 1]);
+        // Out of the suit led: the called joker need not beat the bidder's ace.
+        let hands = [
+            vec![card(3, 14), card(3, 13)],
+            vec![card(3, 5), card(3, 6)],
+            vec![JOKER, card(1, 5)],
+            vec![card(1, 14), card(1, 13)],
+        ];
+        assert_eq!(solve(&hands, 0, 0, JOKER), [2, 2]);
+        assert_eq!(solve(&hands, NO_TRUMP, 0, JOKER), [2, 2]);
     }
 }

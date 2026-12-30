@@ -18,7 +18,7 @@ const cardFace = (c) => (c === JOKER ? 'JK' : `${rankName(c)}<small>${SUITS[suit
 // Four players leave out the 2s, 3s and black 4s.
 const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
-const state = { players: 4, games: 10000, hand: new Set(), trump: null, called: null, fixed: false, ...load() };
+const state = { players: 4, games: 10000, hand: new Set(), trump: null, called: null, fixed: false, forced: true, ...load() };
 let workers = [];
 let engine;
 
@@ -88,6 +88,7 @@ function buildInputs() {
     $('players').append(b);
   }
   $('partner-fixed').onchange = (e) => change({ fixed: e.target.checked });
+  $('call-forced').onchange = (e) => change({ forced: e.target.checked });
   $('games-slider').oninput = (e) => setGames(Number((10 ** e.target.value).toPrecision(2)));
   $('games').onchange = (e) => setGames(Number(e.target.value.replace(/\D/g, '')) || state.games);
   $('settings-toggle').onclick = () => showSettings($('settings').hidden);
@@ -236,6 +237,9 @@ const currentCall = () => state.called ?? likelyCalls()[0];
 /** Whether the partner is the player opposite. The setting is kept, but unused, while there are five players. */
 const fixedPartner = () => state.fixed && state.players === 4;
 
+/** Whether the partner must play the called card on the first trick of its suit. The setting is kept, but unused, with a fixed partner. */
+const forcedCall = () => state.forced && !fixedPartner();
+
 function render() {
   const full = state.hand.size === 10;
   const trump = currentTrump();
@@ -249,6 +253,8 @@ function render() {
   for (const b of $('players').children) b.setAttribute('aria-pressed', Number(b.dataset.players) === state.players);
   $('partner-fixed').checked = fixedPartner();
   $('partner-fixed').disabled = state.players !== 4;
+  $('call-forced').checked = forcedCall();
+  $('call-forced').disabled = fixedPartner();
   $('call-section').hidden = fixedPartner();
   $('games').value = state.games.toLocaleString('en-US');
   $('games-slider').value = Math.log10(state.games);
@@ -287,6 +293,7 @@ function run() {
   const { players, games: total } = state;
   const trump = currentTrump();
   const called = fixedPartner() ? FIXED_PARTNER : currentCall();
+  const forced = forcedCall();
   const hand = [...state.hand];
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
   const count = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
@@ -319,7 +326,7 @@ function run() {
         show({ tricks, lost, alone, total, players, trump, called });
       }
     };
-    w.postMessage({ hand, players, trump, called, seed, from, step: count, total });
+    w.postMessage({ hand, players, trump, called, forced, seed, from, step: count, total });
     return w;
   });
 }

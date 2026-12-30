@@ -68,16 +68,18 @@ pub fn valid(hand: &[Card], players: usize, trump: usize, called: Option<Card>) 
 /// Play game number `index` of a run. The result depends only on the arguments,
 /// so games can be split between threads in any way. The bidder leads.
 /// Without a called card the partner is the player opposite, seat 2 of 4.
-pub fn play(sv: &mut Solver, hand: &[Card], players: usize, trump: usize, called: Option<Card>, seed: u32, index: u32) -> Outcome {
+/// With `forced`, a partner must play the called card on the first trick of its suit.
+pub fn play(sv: &mut Solver, hand: &[Card], players: usize, trump: usize, called: Option<Card>, forced: bool, seed: u32, index: u32) -> Outcome {
     let mut rng = Rng::new((seed as u64) << 32 | index as u64);
     let Deal { others, rest: kitty } = deal(hand, players, &mut rng);
     let mut all = hand.to_vec();
     all.extend(&kitty);
     let alone = called.is_some_and(|c| kitty.contains(&c));
-    let kept = choose(&all, trump, called.filter(|_| !alone));
+    let partner_card = called.filter(|_| !alone);
+    let kept = choose(&all, trump, partner_card);
     let att = called.map_or_else(|| vec![true, false, true, false], |c| sides(&others, c));
     let hands: Vec<_> = std::iter::once(kept).chain(others).collect();
-    let tricks = sv.solve(&hands, trump, 0, &att);
+    let tricks = sv.solve(&hands, trump, 0, &att, partner_card.filter(|_| forced));
     Outcome { tricks, alone, lost: sv.losses(&hands, 0, tricks) }
 }
 
@@ -109,17 +111,18 @@ mod tests {
         hand.extend([14, 13, 12, 10, 9, 8, 7].map(|r| card(3, r)));
         let mut sv = Solver::new();
         for i in 0..50 {
-            assert_eq!(play(&mut sv, &hand, 4 + i as usize % 2, 3, Some(card(0, 14)), 1, i).tricks, 10);
+            assert_eq!(play(&mut sv, &hand, 4 + i as usize % 2, 3, Some(card(0, 14)), i % 4 < 2, 1, i).tricks, 10);
         }
     }
 
     #[test]
     fn partners_joker_does_not_slow_down_a_sure_hand() {
         // All ten spades in no trump, calling the joker: ten tricks, with hardly any search.
+        // The joker has no suit in no trump, so forcing the called card changes nothing.
         let hand: Vec<Card> = (5..=14).map(|r| card(0, r)).collect();
         let mut sv = Solver::new();
         for i in 0..50 {
-            assert_eq!(play(&mut sv, &hand, 4, NO_TRUMP, Some(JOKER), 1, i).tricks, 10);
+            assert_eq!(play(&mut sv, &hand, 4, NO_TRUMP, Some(JOKER), i % 2 == 0, 1, i).tricks, 10);
         }
         assert!(sv.nodes < 5000, "{} nodes", sv.nodes);
     }
@@ -158,8 +161,8 @@ mod tests {
             let d = deal(&hand, 4, &mut Rng::new(1 << 32 | i as u64));
             let all: Vec<Card> = hand.iter().chain(&d.rest).copied().collect();
             let hands: Vec<_> = std::iter::once(choose(&all, 3, None)).chain(d.others).collect();
-            let want = sv.solve(&hands, 3, 0, &[true, false, true, false]);
-            let o = play(&mut sv, &hand, 4, 3, None, 1, i);
+            let want = sv.solve(&hands, 3, 0, &[true, false, true, false], None);
+            let o = play(&mut sv, &hand, 4, 3, None, true, 1, i); // no called card to force
             assert_eq!((o.tricks, o.alone), (want, false));
         }
     }

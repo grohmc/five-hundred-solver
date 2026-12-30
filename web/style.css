@@ -27,16 +27,16 @@ button:disabled { opacity: .35; cursor: default; }
 .icon[aria-expanded="true"] { color: var(--text); }
 .icon svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 4; }
 .head:has(h1) { position: relative; align-items: center; margin-bottom: 8px; }
-.pane { position: absolute; z-index: 1; top: 100%; right: 0; width: min(360px, 100%); padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / .25); }
+.pane { display: grid; grid-auto-rows: minmax(44px, auto); align-items: center; position: absolute; z-index: 1; top: 100%; right: 0; width: min(360px, 100%); padding: 6px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / .25); }
 .pane h2 { margin: 0; }
 .pane button, .pane [type="text"] { min-height: 36px; }
 .row { display: flex; gap: 14px; align-items: center; }
-.row h2 { width: 60px; }
+.row h2 { width: 88px; }
 .row .choices { flex: 1; }
 .switch { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; }
 .switch:has(:disabled) { opacity: .35; cursor: default; }
 .switch span { color: var(--muted); }
-.switch span:first-child { width: 32px; } /* so bold text doesn't move the switch */
+.switch span:first-child { width: 36px; } /* so bold text doesn't move the switch */
 .switch:has(:checked) span:last-child, .switch:not(:has(:checked)) span:first-child { color: light-dark(var(--accent), var(--bar)); font-weight: 700; }
 .switch input { appearance: none; width: 44px; height: 26px; min-height: 0; margin: 0; padding: 2px; border-radius: 13px; cursor: inherit; }
 .switch input::before { content: ""; display: block; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: transform .15s; }

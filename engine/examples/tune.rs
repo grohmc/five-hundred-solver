@@ -46,7 +46,7 @@ fn group(seed: u64, players: usize, nt: bool, sv: &mut Solver) -> Vec<Row> {
         let mut sum = [0.0; 2];
         for (i, o) in worlds.iter().enumerate() {
             let hands: Vec<_> = std::iter::once(&kept).chain(o).cloned().collect();
-            sum[i % 2] += sv.solve(&hands, trump, 0, &sides(o, called)) as f64;
+            sum[i % 2] += sv.solve(&hands, trump, 0, &sides(o, called), None) as f64;
         }
         Row { f, fit: sum[0] / (WORLDS / 2) as f64, check: sum[1] / (WORLDS / 2) as f64 }
     }).collect()
