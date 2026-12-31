@@ -534,6 +534,7 @@ function showDiscards(options, best, value) {
     for (const text of [tricks.toFixed(2), pct(makes), signed(value, 1)]) tr.insertCell().textContent = text; // a decimal, as they can be close
     return tr;
   }));
+  showThreats('discard-threats', best.lost, sum(best.tricks));
   if (!$('discard-results').hidden) return; // already on screen, from an earlier round
   $('discard-results').hidden = false;
   $('discard-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -569,6 +570,18 @@ function fillTable(id, bids, best, trump, calls) {
       tr.insertCell().append(content);
     }
     return tr;
+  }));
+}
+
+/** Fill in "Cards to watch": the ones that most often won the defenders a trick, in `total` games. */
+function showThreats(id, lost, total) {
+  const threats = lost.map((n, c) => ({ n, c })).filter(({ n }) => n).sort((a, b) => b.n - a.n).slice(0, THREATS);
+  $(`${id}-section`).hidden = !threats.length;
+  $(id).replaceChildren(...threats.map(({ n, c }) => {
+    const li = document.createElement('li');
+    li.innerHTML = cardTile(c);
+    li.append(pct(n / total));
+    return li;
   }));
 }
 
@@ -616,14 +629,7 @@ function show({ call, ten, alone, players, trump }) {
       + `${cardName(called)} was in the kitty in ${pct(inKitty / total)} of its games, and you played those alone. `)
     + `The ± is the 95% margin from the number of games. All ${players} players play perfectly with every hand visible, so real games will vary.`;
   chart(tricks, total);
-  const threats = lost.map((n, c) => ({ n, c })).filter(({ n }) => n).sort((a, b) => b.n - a.n).slice(0, THREATS);
-  $('threats-section').hidden = !threats.length;
-  $('threats').replaceChildren(...threats.map(({ n, c }) => {
-    const li = document.createElement('li');
-    li.innerHTML = cardTile(c);
-    li.append(pct(n / total));
-    return li;
-  }));
+  showThreats('threats', lost, total);
   $('alone').hidden = !alone;
   if (alone) showAlone(alone.tricks, players, trump);
   contract = { bid: top.bid, called: top.by.called, worthwhile: Boolean(best) };

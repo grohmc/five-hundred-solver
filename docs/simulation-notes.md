@@ -72,7 +72,8 @@ deals of the rest. That way luck mostly cancels out, and it takes fewer games to
 as many games as the settings say, the same as the main simulation. Each discard starts with 1% of them (at least 20),
 and they drop out like the calls do, except that the standard errors are of the differences between two discards on the
 same deals. The results show after the first round, or once the leading discard has played 100 games if that's sooner.
-They are updated every half second, but discards only drop out between rounds.
+They are updated every half second, but discards only drop out between rounds. The cards to watch are from the
+suggested discard's games.
 
 It looks for the most net points for the bid, and suggests the weights' pick unless the leader beats that
 by more than 1 standard error.
