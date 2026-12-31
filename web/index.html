@@ -59,7 +59,7 @@
   <p id="status" class="status" role="status"></p>
 
   <section id="results" hidden>
-    <h2 id="title"></h2>
+    <h2>What to bid</h2>
     <p id="summary"></p>
     <h3>Tricks taken, % of games</h3>
     <div id="chart"></div>
@@ -83,16 +83,16 @@
         <tbody id="alone-bids"></tbody>
       </table>
     </details>
-    <details id="discard">
-      <summary><h3>What to discard</h3><button class="info" aria-label="About discards" aria-describedby="discard-note">i</button></summary>
+    <section id="discard">
+      <div class="titled"><h2>What to discard</h2><button class="info" aria-label="About discards" aria-describedby="discard-note">i</button></div>
       <p id="discard-note" hidden>Once you’ve won the bid, enter the kitty to see which three cards to bury. The eight most promising discards are played on the same new deals of the cards you can’t see, and the ones that fall clearly behind drop out. They are listed by net points for the bid, which depend mostly on making it, then on the tricks you take. The suggested one comes first. If the best are too close to call, that’s the one general rules for good discards prefer, so it can have slightly fewer net points than the next.</p>
       <p id="discard-contract"></p>
-      <div class="head"><h4>The kitty <span id="kitty-count"></span></h4><button id="kitty-clear" class="link">Clear</button></div>
+      <div class="head"><h3>The kitty <span id="kitty-count"></span></h3><button id="kitty-clear" class="link">Clear</button></div>
       <div id="kitty" class="cards"></div>
       <progress id="discard-progress" aria-label="Discard progress" hidden></progress>
       <p id="discard-status" class="status" role="status"></p>
       <div id="discard-results" hidden>
-        <h4>Discard</h4>
+        <h3>Discard</h3>
         <ol id="discard-best" class="tiles"></ol>
         <p id="discard-alone" hidden></p>
         <table>
@@ -100,12 +100,12 @@
           <tbody id="discards"></tbody>
         </table>
         <div id="discard-threats-section">
-          <div class="titled"><h4>Cards to watch</h4><button class="info" aria-label="About cards to watch after discarding" aria-describedby="discard-threats-note">i</button></div>
+          <div class="titled"><h3>Cards to watch</h3><button class="info" aria-label="About cards to watch after discarding" aria-describedby="discard-threats-note">i</button></div>
           <ol id="discard-threats" class="tiles"></ol>
           <p id="discard-threats-note" hidden>How often each card wins a trick for the defenders if you bury the suggested cards, in % of games. The defenders can’t have the cards you picked up, so those are never listed. Where several plays are equally good, one is picked, so treat close percentages as ties.</p>
         </div>
       </div>
-    </details>
+    </section>
   </section>
 </main>
 <div id="tip" hidden></div>

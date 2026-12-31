@@ -15,7 +15,7 @@ offline after your first visit.
 
 It only tries one trump at a time, so run it again to compare suits.
 
-If you win the bid, open **What to discard** under the results and tap the three cards in the kitty. It
+If you win the bid, go to **What to discard** under the results and tap the three cards in the kitty. It
 plays the most promising discards on new deals and suggests the best one.
 
 The results show:

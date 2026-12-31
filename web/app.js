@@ -612,11 +612,10 @@ function show({ call, ten, alone, players, trump }) {
   const defenders = average(tricks, engine.defender_points).mean.toFixed(1);
   const fixed = called === FIXED_PARTNER;
 
-  $('title').replaceChildren(`${players} players: ${SUIT_NAMES[trump]}, `, ...(fixed ? ['partner opposite'] : ['calling ', cardText(called)]));
   $('summary').replaceChildren(
-    ...(best ? ['Best bid: ', ...bidAndCall(best.bid, trump, called), `, worth ${signed(best.mean)} net points on average.`]
-      : ['Every bid has a net loss on average.']),
-    ` You take ${taken} tricks on average.`,
+    ...(best ? ['Best bid: ', ...bidAndCall(best.bid, trump, called), `, worth ${signed(best.mean)} net points on average. You take `]
+      : ['Every bid has a net loss on average. ', ...(fixed ? ['You take '] : ['Calling ', cardText(called), ', you take '])]),
+    `${taken} tricks on average.`,
   );
   $('call-heading').hidden = fixed;
   fillTable('bids', bids, best, trump, !fixed);
