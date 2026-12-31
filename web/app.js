@@ -29,6 +29,7 @@ const rankOf = (c) => c % 13 + 2;
 const rankName = (c) => RANKS[rankOf(c)] ?? String(rankOf(c));
 const cardName = (c) => (c === JOKER ? 'JK' : rankName(c) + SUITS[suitOf(c)]);
 const cardFace = (c) => (c === JOKER ? 'JK' : `${rankName(c)}<small>${SUITS[suitOf(c)]}</small>`); // suit below the rank
+const suitClass = (s) => (s === 2 || s === 3 ? 'red' : ''); // also for NT and the joker, which count as suit 4
 // Four players leave out the 2s, 3s and black 4s.
 const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
@@ -77,7 +78,7 @@ function cardGrid(id, onclick) {
     const row = document.createElement('div');
     row.className = 'suit';
     for (let c = s < 4 ? s * 13 + 12 : JOKER; c >= s * 13; c--) {
-      const b = button(cardFace(c), () => onclick(c), s === 2 || s === 3 ? 'red' : '');
+      const b = button(cardFace(c), () => onclick(c), suitClass(s));
       b.setAttribute('aria-label', c === JOKER ? 'Joker' : cardName(c));
       buttons.set(c, b);
       row.append(b);
@@ -103,7 +104,7 @@ function buildInputs() {
   handButtons = cardGrid('hand', toggle);
   kittyButtons = cardGrid('kitty', toggleKitty);
   SUIT_NAMES.forEach((name, t) => {
-    const b = button(t < 4 ? SUITS[t] : 'NT', () => change({ trump: t }), t === 2 || t === 3 ? 'red' : '');
+    const b = button(t < 4 ? SUITS[t] : 'NT', () => change({ trump: t }), suitClass(t));
     b.setAttribute('aria-label', name);
     $('trump').append(b);
   });
@@ -440,10 +441,12 @@ function changeKitty(update) {
 
 function renderDiscard() {
   const { bid, called, worthwhile } = contract;
-  const bidName = bid + trumpSymbol(currentTrump());
-  $('discard-contract').textContent = (worthwhile ? 'Assumes you bid ' : 'Every bid has a net loss on average, so this assumes the one that loses least: ')
-    + `${bidName}${called === FIXED_PARTNER ? '' : ` calling ${cardName(called)}`}.`;
-  $('discard-makes').textContent = `Makes ${bidName}`;
+  const trump = currentTrump();
+  $('discard-contract').replaceChildren(
+    worthwhile ? 'Assumes you bid ' : 'Every bid has a net loss on average, so this assumes the one that loses least: ',
+    ...bidAndCall(bid, trump, called), '.',
+  );
+  $('discard-makes').replaceChildren('Makes ', bidText(bid, trump));
   $('kitty-count').textContent = `${kitty.size} of 3`;
   renderGrid('kitty', kittyButtons, kitty, 3, state.hand);
   $('discard-progress').hidden = true;
@@ -523,11 +526,12 @@ function showDiscards(options, best, value) {
     return li;
   }));
   $('discard-alone').hidden = !kitty.has(called);
-  $('discard-alone').textContent = `${cardName(called)} is in the kitty, so you’re playing alone.`;
+  $('discard-alone').replaceChildren(cardText(called), ' is in the kitty, so you’re playing alone.');
   $('discards').replaceChildren(...rows.map(({ o, tricks, makes }) => {
     const tr = document.createElement('tr');
     if (o === best) tr.className = 'best';
-    for (const text of [buried(o).map(cardName).join(' '), tricks.toFixed(2), pct(makes)]) tr.insertCell().textContent = text;
+    tr.insertCell().append(...buried(o).flatMap((c) => [cardText(c), ' ']));
+    for (const text of [tricks.toFixed(2), pct(makes)]) tr.insertCell().textContent = text;
     return tr;
   }));
   if (!$('discard-results').hidden) return; // already on screen, from an earlier round
@@ -538,32 +542,43 @@ function showDiscards(options, best, value) {
 // --- Results ---
 
 const trumpSymbol = (trump) => (trump < 4 ? SUITS[trump] : 'NT');
-const cardTile = (c) => `<span class="card${c !== JOKER && suitOf(c) > 1 ? ' red' : ''}">${cardFace(c)}</span>`;
+const cardTile = (c) => `<span class="card ${suitClass(suitOf(c))}">${cardFace(c)}</span>`;
+/** Text in the color of a suit. */
+function suited(text, suit) {
+  const span = document.createElement('span');
+  span.className = suitClass(suit);
+  span.textContent = text;
+  return span;
+}
+const cardText = (c) => suited(cardName(c), suitOf(c));
+const bidText = (bid, trump) => suited(bid + trumpSymbol(trump), trump);
+/** The parts of "8♥ calling J♦", or only the bid with a fixed partner. */
+const bidAndCall = (bid, trump, called) => [bidText(bid, trump), ...(called === FIXED_PARTNER ? [] : [' calling ', cardText(called)])];
 const pct = (x) => (x > 0 && x < 0.01 ? '<1%' : x < 1 && x > 0.99 ? '>99%' : `${Math.round(x * 100)}%`);
 const signed = (x) => (Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '') + Math.abs(Math.round(x));
 
 /** Fill a table with the results of each bid, `best` in bold. `calls` adds the called cards. */
-function fillTable(id, bids, best, symbol, calls) {
+function fillTable(id, bids, best, trump, calls) {
   $(id).replaceChildren(...bids.map((b) => {
     const tr = document.createElement('tr');
     if (b === best) tr.className = 'best';
-    for (const text of [`${b.bid}${symbol}`, ...(calls ? [cardName(b.by.called)] : []), b.worth, pct(b.makes), `${signed(b.mean)} ± ${Math.round(b.margin)}`]) {
-      tr.insertCell().textContent = text;
+    for (const content of [bidText(b.bid, trump), ...(calls ? [cardText(b.by.called)] : []), b.worth, pct(b.makes), `${signed(b.mean)} ± ${Math.round(b.margin)}`]) {
+      tr.insertCell().append(content);
     }
     return tr;
   }));
 }
 
 /** Fill in "Going alone". The best bid is named even at a loss, as that can be worth it to deny someone else the points. */
-function showAlone(tricks, players, trump, symbol) {
+function showAlone(tricks, players, trump) {
   const bids = bidResults(() => ({ tricks }), trump);
   const best = bestBid(bids);
-  $('alone-summary').textContent = `Best bid alone: ${best.bid}${symbol}, worth ${signed(best.mean)} net points on average. `
-    + `You take ${average(tricks).mean.toFixed(1)} tricks on average.`;
+  $('alone-summary').replaceChildren('Best bid alone: ', bidText(best.bid, trump), `, worth ${signed(best.mean)} net points on average. `
+    + `You take ${average(tricks).mean.toFixed(1)} tricks on average.`);
   $('alone-note').textContent = `If you call a card you hold, you have no partner and the other ${players - 1} players defend together. `
     + `These results are from ${sum(tricks).toLocaleString()} games of their own. It doesn’t matter which of your cards you call, `
     + 'as everyone in the simulation sees every hand. At the table the defenders may not know that you’re alone, which can help you.';
-  fillTable('alone-bids', bids, best, symbol, false);
+  fillTable('alone-bids', bids, best, trump, false);
 }
 
 /**
@@ -580,14 +595,15 @@ function show({ call, ten, alone, players, trump }) {
   const taken = average(tricks).mean.toFixed(1);
   const defenders = average(tricks, engine.defender_points).mean.toFixed(1);
   const fixed = called === FIXED_PARTNER;
-  const symbol = trumpSymbol(trump);
 
-  $('title').textContent = `${players} players: ${SUIT_NAMES[trump]}, ${fixed ? 'partner opposite' : `calling ${cardName(called)}`}`;
-  $('summary').textContent = best
-    ? `Best bid: ${best.bid}${symbol}${fixed ? '' : ` calling ${cardName(called)}`}, worth ${signed(best.mean)} net points on average. You take ${taken} tricks on average.`
-    : `Every bid has a net loss on average. You take ${taken} tricks on average.`;
+  $('title').replaceChildren(`${players} players: ${SUIT_NAMES[trump]}, `, ...(fixed ? ['partner opposite'] : ['calling ', cardText(called)]));
+  $('summary').replaceChildren(
+    ...(best ? ['Best bid: ', ...bidAndCall(best.bid, trump, called), `, worth ${signed(best.mean)} net points on average.`]
+      : ['Every bid has a net loss on average.']),
+    ` You take ${taken} tricks on average.`,
+  );
   $('call-heading').hidden = fixed;
-  fillTable('bids', bids, best, symbol, !fixed);
+  fillTable('bids', bids, best, trump, !fixed);
   const ownTen = ten !== call;
   $('note').textContent = `Net points are yours minus the defenders’, who get 10 per trick (${defenders} on average here). `
     + (fixed ? '' : (call.called === JOKER ? 'JK was the only call tried, as it’s the strongest card you lack. '
@@ -606,7 +622,7 @@ function show({ call, ten, alone, players, trump }) {
     return li;
   }));
   $('alone').hidden = !alone;
-  if (alone) showAlone(alone.tricks, players, trump, symbol);
+  if (alone) showAlone(alone.tricks, players, trump);
   contract = { bid: top.bid, called: top.by.called, worthwhile: Boolean(best) };
   if (tipped) showTip(tipped); // its text may have changed
   if (!$('results').hidden) return; // already on screen, from fewer games
