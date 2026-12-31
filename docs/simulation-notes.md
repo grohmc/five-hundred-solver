@@ -69,9 +69,10 @@ discard, the one the [weights](discard-tuning.md) pick.
 
 So the app plays new games. It knows 13 cards by then, and the 8 discards the weights like most play the same
 deals of the rest. That way luck mostly cancels out, and it takes fewer games to tell the discards apart. It plays
-as many games as the settings say, up to 4,000. Each discard starts with 1% of them (at least 20), and they drop out
-like the calls do, except that the standard errors are of the differences between two discards on the same deals. The
-results show after the first round and are updated every half second, but discards only drop out between rounds.
+as many games as the settings say, the same as the main simulation. Each discard starts with 1% of them (at least 20),
+and they drop out like the calls do, except that the standard errors are of the differences between two discards on the
+same deals. The results show after the first round, or once the leading discard has played 100 games if that's sooner.
+They are updated every half second, but discards only drop out between rounds.
 
 It looks for the most net points for the bid, and suggests the weights' pick unless the leader beats that
 by more than 1 standard error.
@@ -81,7 +82,7 @@ a random kitty):
 
 | | Suit | No trump |
 |---|---|---|
-| Suggested discard | +0.5 ± 0.5 | +3.0 ± 1.6 |
+| Suggested discard, 4,000 games | +0.5 ± 0.5 | +3.0 ± 1.6 |
 | Trying every sensible discard, not just 8 | +0.5 ± 0.5 | +3.2 ± 1.6 |
 | Trying only 4 | +0.5 ± 0.5 | +2.5 ± 1.2 |
 | 1,500 games | +0.2 ± 0.5 | +2.7 ± 1.6 |

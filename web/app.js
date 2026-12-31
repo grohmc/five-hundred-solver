@@ -10,14 +10,13 @@ const JOKER_CALLS = { never: 'Never', tens: '10 bids', allowed: 'Always' };
 const THREATS = 8; // cards listed under "Cards to watch"
 const DISCARDS = 5; // discards listed, the best first
 const DISCARDS_TRIED = 8; // the ones the engine's weights like most: the best is hardly ever further down
-const DISCARD_GAMES = 4000; // the most played to compare them, as more would hardly help: see docs/simulation-notes.md
 // How the games are shared between the options: see playRounds().
 const FIRST_ROUND = 0.025; // of all games, for each call
 const FIRST_ROUND_DISCARD = 0.01; // the same for each discard, as there are more of them
 const FIRST_ROUND_MIN = 20;
 const CLEARLY_BEHIND = 2; // standard errors
 const TOO_CLOSE = 1; // standard errors: for discards this close, the engine's weights decide
-const FIRST_RESULTS = 100; // games for the leading call before the results show
+const FIRST_RESULTS = 100; // games for the leading call or discard before the results show
 const REFRESH = 500; // ms between updates of the results while games are played
 const EXTRA_SHARE = 0.1; // of all games, the least for each call that isn't compared: going alone, and the joker when it's only for 10 bids
 const NO_ENGINE = 'Could not load the engine. Run ./build.sh, then reload.';
@@ -464,7 +463,7 @@ function lead(a, b, value) {
 
 /**
  * Play the most promising discards on the same deals and show the ones with the most net points for the bid.
- * The results show after the first round and are updated as the games come in, as five players can take a while.
+ * The results show early on and are updated as the games come in, as five players can take a while.
  */
 function findDiscard() {
   const { bid, called } = contract;
@@ -472,7 +471,7 @@ function findDiscard() {
   const value = (t) => engine.score(trump, bid, t) - engine.defender_points(t);
   new Uint8Array(engine.memory.buffer, engine.input(), 13).set([...state.hand, ...kitty]);
   const count = Math.min(DISCARDS_TRIED, engine.discards(state.players, trump, called));
-  const total = Math.min(DISCARD_GAMES, state.games);
+  const total = state.games;
   const options = Array.from({ length: count }, (_, i) => (
     option(called, [...new Uint8Array(engine.memory.buffer, engine.discard_list() + i * 13, 13)])));
   const favorite = options[0]; // the engine lists the one its weights like most first
@@ -496,7 +495,8 @@ function findDiscard() {
       return [leader, ...playing.filter((o) => o !== leader && within(CLEARLY_BEHIND, leader, o))];
     },
     refresh: (playing) => {
-      if (!$('discard-results').hidden) update(leading(playing));
+      const leader = leading(playing);
+      if (!$('discard-results').hidden || leader.games.length >= FIRST_RESULTS) update(leader);
     },
     done: (time) => { $('discard-status').textContent = time; },
     fail: (message) => {
