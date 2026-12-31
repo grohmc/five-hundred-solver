@@ -17,6 +17,8 @@ const FIRST_ROUND_DISCARD = 0.01; // the same for each discard, as there are mor
 const FIRST_ROUND_MIN = 20;
 const CLEARLY_BEHIND = 2; // standard errors
 const TOO_CLOSE = 1; // standard errors: for discards this close, the engine's weights decide
+const FIRST_RESULTS = 100; // games for the leading call before the results show
+const REFRESH = 500; // ms between updates of the results while games are played
 const EXTRA_SHARE = 0.1; // of all games, the least for each call that isn't compared: going alone, and the joker when it's only for 10 bids
 const NO_ENGINE = 'Could not load the engine. Run ./build.sh, then reload.';
 const FIXED_PARTNER = 255; // sent to the engine instead of a called card
@@ -132,7 +134,7 @@ function buildInputs() {
     showSettings(false);
   });
   $('clear').onclick = () => change({ hand: new Set(), trump: null });
-  $('run').onclick = () => (simulating ? stop('Stopped.') : run());
+  $('run').onclick = () => (simulating ? stopEarly() : run());
   $('kitty-clear').onclick = () => changeKitty(() => kitty.clear());
 }
 
@@ -240,6 +242,13 @@ function stop(message) {
   $('run').textContent = 'Simulate';
 }
 
+/** Stop the simulation, but keep the results so far if there are any. */
+function stopEarly() {
+  if ($('results').hidden) return stop('Stopped.');
+  stop(`Stopped after ${$('progress').value.toLocaleString()} games.`);
+  offerDiscard();
+}
+
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 
 /** The mean of `value` over a tally of games by tricks taken, and its standard error. */
@@ -293,9 +302,10 @@ const option = (called, cards) => ({
 /**
  * Play `total` games, sharing them between the options. Each starts with `first` games. After every round `next`
  * takes the options that played and returns those to go on with, the best first, and they double their games.
- * Then `done` is called with the time taken. `id` is the progress bar's; the status is next to it.
+ * Then `done` is called with the time taken. While the games are played, `refresh` gets the options still
+ * playing every REFRESH ms. `id` is the progress bar's; the status is next to it.
  */
-function playRounds({ options, total, first, next, done, fail, id }) {
+function playRounds({ options, total, first, next, refresh, done, fail, id }) {
   const { players } = state;
   const trump = currentTrump();
   const forced = forcedCall();
@@ -305,6 +315,7 @@ function playRounds({ options, total, first, next, done, fail, id }) {
   let playing = options;
   let [played, each, running] = [0, 0, 0]; // games in all, games for each option still playing, busy workers
   const started = performance.now();
+  let refreshed = started;
   bar.max = total;
   bar.value = 0;
   bar.hidden = false;
@@ -339,10 +350,13 @@ function playRounds({ options, total, first, next, done, fail, id }) {
         }
         played += results.length;
       });
-      data.lost?.forEach((cards, i) => cards.forEach((n, c) => { playing[i].lost[c] += n; }));
+      data.lost.forEach((cards, i) => cards.forEach((n, c) => { playing[i].lost[c] += n; }));
       bar.value = played;
       status.textContent = `${played.toLocaleString()} of ${total.toLocaleString()} games`;
-      if (data.done && --running === 0) endRound();
+      if (data.done && --running === 0) return endRound();
+      if (performance.now() - refreshed < REFRESH) return;
+      refresh(playing);
+      refreshed = performance.now();
     };
     return w;
   });
@@ -354,7 +368,7 @@ const firstRound = (total, share) => Math.max(FIRST_ROUND_MIN, Math.ceil(total *
 
 /**
  * Simulate the calls. After every round the ones clearly behind drop out, so most games go to the call that
- * ends up on screen.
+ * ends up on screen. The results show early on and are updated as the games come in.
  *
  * Two calls play alongside without being compared with the others, until they have EXTRA_SHARE of the games:
  * - Going alone, which is calling a card you hold. It's never suggested, only shown under "Going alone".
@@ -370,8 +384,10 @@ function run() {
   let calls = (fixedPartner() ? [FIXED_PARTNER] : possibleCalls(hand, players, trump)).map((c) => option(c, hand));
   const ten = jokerCalls() === 'tens' && !state.hand.has(JOKER) ? option(JOKER, hand) : null; // the call for 10 bids, if it has its own
   const alone = fixedPartner() ? null : option(hand[0], hand); // any card will do, as the simulation shows everyone your hand
+  const results = (call) => ({ call, ten: ten ?? call, alone, players, trump });
   simulating = true;
   $('results').hidden = true;
+  $('discard').hidden = true; // until the bid is settled, and the workers are free
   $('run').textContent = 'Stop';
   playRounds({
     options: [...calls, ten, alone].filter(Boolean),
@@ -384,16 +400,31 @@ function run() {
         && (each < total * EXTRA_SHARE || (c === ten && tenInContention(ten, calls[0], trump))));
       return [...calls, ...extras];
     },
+    refresh: () => {
+      const [leader] = contenders(calls);
+      if (leader.games.length >= FIRST_RESULTS) show(results(leader));
+    },
     done: (time) => {
       stop(time);
       $('progress').hidden = false; // leave the full bar up until something changes
-      show({ call: calls[0], ten: ten ?? calls[0], alone, players, trump });
+      show(results(calls[0]));
+      offerDiscard();
     },
-    fail: stop,
+    fail: (message) => {
+      stop(message);
+      $('results').hidden = true;
+    },
   });
 }
 
 // --- Discards ---
+
+/** Show "What to discard", with an empty kitty, for the bid the simulation ended up suggesting. */
+function offerDiscard() {
+  kitty.clear();
+  renderDiscard();
+  $('discard').hidden = false;
+}
 
 function toggleKitty(c) {
   changeKitty(() => { if (!kitty.delete(c)) kitty.add(c); });
@@ -430,7 +461,7 @@ function lead(a, b, value) {
 
 /**
  * Play the most promising discards on the same deals and show the ones with the most net points for the bid.
- * The results show after the first round and get better with each one, as five players can take a while.
+ * The results show after the first round and are updated as the games come in, as five players can take a while.
  */
 function findDiscard() {
   const { bid, called } = contract;
@@ -442,22 +473,27 @@ function findDiscard() {
   const options = Array.from({ length: count }, (_, i) => (
     option(called, [...new Uint8Array(engine.memory.buffer, engine.discard_list() + i * 13, 13)])));
   const favorite = options[0]; // the engine lists the one its weights like most first
-  let trusted = true; // until the favorite falls clearly behind
+  let trusted = true; // until a round ends with the favorite clearly behind
+  const leading = (playing) => playing.reduce((a, b) => (lead(b, a, value).mean > 0 ? b : a));
+  const within = (errors, leader, o) => {
+    const { mean, error } = lead(leader, o, value);
+    return mean <= errors * error;
+  };
+  // The weights are a good guide, so with few games it takes more than a narrow lead to overrule them.
+  const update = (leader) => showDiscards(options, trusted && within(TOO_CLOSE, leader, favorite) ? favorite : leader, value);
   playRounds({
     options,
     total,
     first: firstRound(total, FIRST_ROUND_DISCARD),
     id: 'discard-progress',
     next: (playing) => {
-      const leader = playing.reduce((a, b) => (lead(b, a, value).mean > 0 ? b : a));
-      const within = (o, errors) => {
-        const { mean, error } = lead(leader, o, value);
-        return mean <= errors * error;
-      };
-      // The weights are a good guide, so with few games it takes more than a narrow lead to overrule them.
-      trusted &&= within(favorite, CLEARLY_BEHIND);
-      showDiscards(options, trusted && within(favorite, TOO_CLOSE) ? favorite : leader, value);
-      return [leader, ...playing.filter((o) => o !== leader && within(o, CLEARLY_BEHIND))];
+      const leader = leading(playing);
+      trusted &&= within(CLEARLY_BEHIND, leader, favorite);
+      update(leader);
+      return [leader, ...playing.filter((o) => o !== leader && within(CLEARLY_BEHIND, leader, o))];
+    },
+    refresh: (playing) => {
+      if (!$('discard-results').hidden) update(leading(playing));
     },
     done: (time) => { $('discard-status').textContent = time; },
     fail: (message) => {
@@ -572,41 +608,50 @@ function show({ call, ten, alone, players, trump }) {
   $('alone').hidden = !alone;
   if (alone) showAlone(alone.tricks, players, trump, symbol);
   contract = { bid: top.bid, called: top.by.called, worthwhile: Boolean(best) };
-  kitty.clear();
-  renderDiscard();
+  if (tipped) showTip(tipped); // its text may have changed
+  if (!$('results').hidden) return; // already on screen, from fewer games
   $('results').hidden = false;
   $('results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
+/** Draw the bars. They are made once and then updated, so one keeps its focus and tooltip while the results change. */
 function chart(tricks, total) {
   const [W, H, base, slot] = [600, 210, 180, 600 / 11];
   const width = slot - 2; // a sliver of space between bars
+  if (!$('chart').firstChild) {
+    const bars = tricks.map((_, t) => `<g tabindex="0" role="img">
+      <rect x="${slot * t}" y="0" width="${slot}" height="${H}" fill="transparent"/>
+      <path class="bar"/><text x="${slot * (t + 0.5)}"></text>
+      <text class="tick" x="${slot * (t + 0.5)}" y="${base + 20}">${t}</text></g>`).join('');
+    $('chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}">${bars}<line class="axis" x1="0" x2="${W}" y1="${base}" y2="${base}"/></svg>`;
+    for (const g of $('chart').querySelectorAll('g')) {
+      g.onpointerenter = g.onfocus = () => showTip(g);
+      g.onpointerleave = g.onblur = hideTip;
+    }
+  }
   const peak = Math.max(...tricks);
-  const bars = tricks.map((n, t) => {
-    const x = slot * (t + 0.5);
+  $('chart').querySelectorAll('g').forEach((g, t) => {
+    const n = tricks[t];
     const h = n ? Math.max(2, (n / peak) * 145) : 0;
     const r = Math.min(4, h);
-    const label = `${t} tricks: ${n} of ${total} games (${(n / total * 100).toFixed(1)}%)`;
-    return `<g tabindex="0" role="img" aria-label="${label}" data-tip="${label}">
-      <rect x="${x - slot / 2}" y="0" width="${slot}" height="${H}" fill="transparent"/>
-      ${n ? `<path class="bar" d="M${x - width / 2} ${base}v${r - h}q0 ${-r} ${r} ${-r}h${width - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>
-      <text x="${x}" y="${base - h - 7}">${pct(n / total)}</text>` : ''}
-      <text class="tick" x="${x}" y="${base + 20}">${t}</text></g>`;
-  }).join('');
-  $('chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}">${bars}<line class="axis" x1="0" x2="${W}" y1="${base}" y2="${base}"/></svg>`;
-  for (const g of $('chart').querySelectorAll('g')) {
-    g.onpointerenter = g.onfocus = () => showTip(g, g.dataset.tip);
-    g.onpointerleave = g.onblur = hideTip;
-  }
+    g.dataset.tip = `${t} tricks: ${n} of ${total} games (${(n / total * 100).toFixed(1)}%)`;
+    g.setAttribute('aria-label', g.dataset.tip);
+    g.querySelector('.bar').setAttribute('d', n ? `M${slot * t + 1} ${base}v${r - h}q0 ${-r} ${r} ${-r}h${width - 2 * r}q${r} 0 ${r} ${r}v${h - r}z` : '');
+    g.querySelector('text').setAttribute('y', base - h - 7);
+    g.querySelector('text').textContent = n ? pct(n / total) : '';
+  });
 }
 
 // --- Tooltips ---
 
-/** Show text above an element, or below it if there is no room. */
-function showTip(el, text) {
+let tipped; // the element whose tooltip is showing
+
+/** Show an element's tooltip above it, or below it if there is no room. The text is its own, or that of the element describing it. */
+function showTip(el) {
+  tipped = el;
   const box = el.getBoundingClientRect();
   const tip = $('tip');
-  tip.textContent = text;
+  tip.textContent = el.dataset.tip ?? $(el.getAttribute('aria-describedby')).textContent;
   tip.hidden = false;
   const half = tip.offsetWidth / 2 + 8;
   const above = box.y - 4 - tip.offsetHeight;
@@ -614,12 +659,13 @@ function showTip(el, text) {
   tip.style.top = `${above >= 8 ? above : box.bottom + 4}px`;
 }
 function hideTip() {
+  tipped = null;
   $('tip').hidden = true;
 }
 
 // Info buttons open on hover, focus or tap. A tap has no "leave", so tapping elsewhere closes them.
 for (const b of document.querySelectorAll('.info')) {
-  const open = () => showTip(b, $(b.getAttribute('aria-describedby')).textContent);
+  const open = () => showTip(b);
   b.onclick = b.onfocus = open;
   b.onpointerenter = (e) => { if (e.pointerType === 'mouse') open(); };
   b.onpointerleave = (e) => { if (e.pointerType === 'mouse') hideTip(); };

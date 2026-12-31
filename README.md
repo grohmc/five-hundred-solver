@@ -10,7 +10,8 @@ offline after your first visit.
 
 1. Tap your ten cards.
 2. Pick a trump suit, or NT for no trump. If you don't pick, it uses your longest suit.
-3. Press **Simulate**.
+3. Press **Simulate**. The results show early on and get more precise as more games are played. Press
+   **Stop** if you've seen enough, and the results so far stay.
 
 It only tries one trump at a time, so run it again to compare suits.
 

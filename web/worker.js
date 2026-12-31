@@ -9,7 +9,8 @@ onmessage = async ({ data: { options, players, trump, forced, seed, from, to, st
       engine = (await WebAssembly.instantiate(bytes)).instance.exports;
     }
     let batch = options.map(() => []); // results by option
-    const lost = options.map(() => Array(53).fill(0)); // by option, then card: games in which it won the defenders a trick
+    const none = () => options.map(() => Array(53).fill(0));
+    let lost = none(); // by option, then card: games in which it won the defenders a trick
     let sent = performance.now();
     for (let i = from; i < to; i += step) {
       options.forEach(({ cards, called }, k) => {
@@ -21,8 +22,9 @@ onmessage = async ({ data: { options, players, trump, forced, seed, from, to, st
         for (const c of new Uint8Array(engine.memory.buffer, engine.lost(), 10 - (r & 15))) lost[k][c]++;
       });
       if (performance.now() - sent > 100) {
-        postMessage({ batch });
+        postMessage({ batch, lost });
         batch = options.map(() => []);
+        lost = none();
         sent = performance.now();
       }
     }

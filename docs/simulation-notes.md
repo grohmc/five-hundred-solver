@@ -16,6 +16,9 @@ The number of games in the settings is the total for all the calls. Each call fi
 of it (at least 20 games). After every round, calls more than 2 standard errors behind the
 leader drop out and the rest double their games, until one is left or the games run out.
 
+The results show once the leading call has played 100 games, and are updated every half second. Until the end,
+the call and the best bid can still change.
+
 On 104 suit and 48 no trump hands (4 players), this picked as good a call as splitting the
 games equally, and left more of them for the call on screen, so its margins are smaller:
 
@@ -68,7 +71,7 @@ So the app plays new games. It knows 13 cards by then, and the 8 discards the we
 deals of the rest. That way luck mostly cancels out, and it takes fewer games to tell the discards apart. It plays
 as many games as the settings say, up to 4,000. Each discard starts with 1% of them (at least 20), and they drop out
 like the calls do, except that the standard errors are of the differences between two discards on the same deals. The
-results show after the first round and get better from there.
+results show after the first round and are updated every half second, but discards only drop out between rounds.
 
 It looks for the most net points for the bid, and suggests the weights' pick unless the leader beats that
 by more than 1 standard error.
