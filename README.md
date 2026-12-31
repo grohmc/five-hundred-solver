@@ -14,6 +14,9 @@ offline after your first visit.
 
 It only tries one trump at a time, so run it again to compare suits.
 
+If you win the bid, open **What to discard** under the results and tap the three cards in the kitty. It
+plays the most promising discards on new deals and suggests the best one.
+
 The results show:
 
 - **Best bid**, and the card to call for it. If every bid loses points on average, it says so.
@@ -22,6 +25,8 @@ The results show:
   These are net points: yours minus the defenders'.
 - **Cards to watch**: the cards that most often win tricks for the defenders.
 - **Going alone**: how you'd do without a partner.
+- **What to discard**: which three cards to bury once you've seen the kitty, with the tricks you'd average and how
+  often you'd make the bid for each of the best choices. It assumes you made the suggested bid and call.
 
 The simulated players see everyone's cards and never make a mistake. Real games are messier, so
 use the numbers as a guide.
@@ -52,7 +57,7 @@ Click the cog to match your house rules.
 
 ## Running it yourself
 
-ou'll need Rust (with rustup) for the game engine, and Python 3 for the local web server.
+You'll need Rust (with rustup) for the game engine, and Python 3 for the local web server.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -63,5 +68,5 @@ rustup target add wasm32-unknown-unknown
 The solver is in `engine/` (Rust) and the web app is in `web/` (plain JavaScript). To run the tests,
 use `cargo test` in `engine/`. Pushing to `main` updates the live app.
 
-For the details, see how it [chooses the card to call](docs/simulation-notes.md) and
-[which cards to bury](docs/discard-tuning.md).
+For the details, see how it [chooses the card to call and suggests a discard](docs/simulation-notes.md), and
+[which cards the simulated bidder buries](docs/discard-tuning.md).

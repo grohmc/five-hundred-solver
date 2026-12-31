@@ -7,12 +7,19 @@ sensible set of ten cards to keep and taking the best:
     score = weight 0 × feature 0 + weight 1 × feature 1 + ...
 
 [`tune.rs`](../engine/examples/tune.rs) finds the weights by solving many hands and fitting to the results.
-Solving every option inside the app would be far slower, and the solver sees all
+Solving every option in every simulated game would be far slower, and the solver sees all
 hands, which the bidder can't. The rule sees only the bidder's 13 cards and whether
 a partner holds the called card.
 
-There are two sets of weights, `SUIT_WEIGHTS` and `NO_TRUMP_WEIGHTS`. Each is used
-for 4 and 5 players, and for called and fixed partners.
+There are three sets of weights, each used for 4 and 5 players, and for called and fixed partners:
+
+- `SUIT_WEIGHTS`
+- `JOKER_WEIGHTS`: no trump, when the bidder holds the joker
+- `NO_JOKER_WEIGHTS`: no trump, when they don't
+
+No trump needs two because short suits work the other way round. Running out of a suit lets you
+play your joker, but without the joker you just can't stop the defenders running that suit. A partner's
+joker doesn't count, as the bidder's short suits don't help them play it.
 
 ## Features
 
@@ -36,6 +43,7 @@ bidder keeps it or it is the called card and a partner holds it.
 | 11 | Suit length squared, / 10 |
 | 12 | Sum of card ranks, / 10 (a 4 counts 0, an ace 10) |
 | 13 | Suit length × how many of its A, K and Q our side has, / 3 |
+| 14 | Top run: how many cards in a row our side has from the ace down, up to the suit length |
 
 9 and 10 are 0 when there is no called card or it was in the kitty. The joker in no
 trump belongs to no suit, so it adds nothing; it is never buried.
@@ -44,52 +52,70 @@ trump belongs to no suit, so it adds nothing; it is never buried.
 
 1. **Deal a hand worth bidding**, call a card and add a random kitty.
    - Suit: at least five trumps, or four including the joker or a bower. Calls one of those it lacks, or a side ace.
-   - No trump: the joker or at least one ace. Calls the joker, or a missing ace if
-     holding it.
+   - No trump with the joker: calls a missing ace.
+   - No trump without it: at least two aces, and calls a missing one. A quarter of the hands call the
+     joker instead, and need only one ace.
 2. **List the sensible discards.** Within a suit the lowest cards go first, which
    leaves at most 20.
 3. **Solve each one** over the same 40 random layouts of the other hands, and average
-   the tricks taken.
+   the tricks taken. The partner must play the called card on the first trick of its suit, the app's default.
 4. **Fit** those averages to the features by least squares, with a small ridge
    penalty. Tricks and features are first centered within each hand, so the weights
    learn which discard is better, not which hand is better.
-5. **Test** weights fitted on the first half of the hands against the second half.
+5. **Fit again** on only the best 8 discards of each hand, going by the first fit. The rest are never
+   close to being picked, and there are enough of them to drown out the ones that matter.
+6. **Test** weights fitted on the first half of the hands against the second half.
    The weights printed at the end are fitted on all of them.
 
 ## Results
 
-From step 5, with 480 hands for each kind of bid:
+From step 6, with 480 hands for each set:
 
-| Mean tricks on held-out hands | Suit | No trump |
+| Mean tricks on held-out hands | Suit | No trump, joker | No trump, no joker |
+|---|---|---|---|
+| The rule | 8.084 | 8.387 | 7.568 |
+| Best of 20 samples: solve each discard over 20 layouts, take the best | 8.070 | 8.361 | 7.562 |
+| Average sensible discard | 7.333 | 7.941 | 7.173 |
+
+Matching 20 samples doesn't make the rule perfect, as 20 is few enough for luck to matter. Simulating a
+discard properly still does slightly better: see the [simulation notes](simulation-notes.md#suggesting-a-discard).
+
+The split by joker, the top run and step 5 came later. Before them, no trump had one set of weights, fitted
+only on hands that held the joker or called it. Of the 16 clearest misses in 280 hands, 13 were without the joker, and
+there those weights tended to keep too many short suits and leave kings unguarded. Tricks gained a hand by the change, on hands
+the weights weren't fitted on:
+
+| | Hands | Tricks gained |
 |---|---|---|
-| The rule | 8.126 | 8.103 |
-| Best of 20 samples: solve each discard over 20 layouts, take the best | 8.124 | 8.108 |
-| Average sensible discard | 7.406 | 7.689 |
+| No trump, all | 1,600 | +0.031 ± 0.008 |
+| No trump, holding the joker | 835 | +0.016 ± 0.008 |
+| No trump, not holding it | 765 | +0.046 ± 0.014 |
+| Suit | 480 | +0.004 ± 0.005 |
+
+Doing only some of it gained less: none for step 5 alone, and about half for splitting the weights without the top run.
 
 ## Running it
 
 From `engine/`:
 
     cargo run --release --example tune -- suit 480
-    cargo run --release --example tune -- nt 480
+    cargo run --release --example tune -- joker 480
+    cargo run --release --example tune -- no-joker 480
 
-The arguments are the mode, the number of hands, and the players if not 4. These two
-commands produced the current weights and the results above; running both at once took
-about 6 minutes on an 8-core Mac.
+The arguments are the mode, the number of hands, and the players if not 4. These
+commands produced the current weights and the first results table above. They take a few minutes each
+on an 8-core Mac.
 
 `tune` only prints the weights. To use them, paste them into `discard.rs`, then run
-`cargo test` and `./build.sh`. Refit both sets after changing `features()` or the
+`cargo test` and `./build.sh`. Refit every set after changing `features()` or the
 rules of the game.
 
 ## Limits
 
 - Results assume everyone plays perfectly with all hands visible, so the weights
   favor discards that suit that kind of play.
-- The weights are fitted only on 4-player hands with a called partner. Fitting 5 players
-  or fixed partners separately does give different weights, but they play about the
-  same: the most gained was about 0.03 tricks a hand, in no trump with a fixed partner,
-  and the rest gained less than 0.02.
-- The fit lets the partner keep the called card back. When it must go on the first trick of
-  its suit (the app's default), the weights still pick discards as good as the best of 20
-  samples, to within about 0.03 tricks a hand (96 hands for each kind of bid).
+- The weights are fitted only on 4-player hands with a called partner. The other kinds of game were only
+  checked for getting worse than with the weights before, and none did by more than chance: a fixed partner
+  (+0.014 ± 0.014 tricks in no trump, +0.005 ± 0.008 in a suit), 5 players (+0.05 ± 0.03, +0.00 ± 0.01), and in no
+  trump, a partner free to keep the called card back (+0.030 ± 0.016) or called with the joker (+0.010 ± 0.017).
 - The features overlap, so a single weight says little on its own.

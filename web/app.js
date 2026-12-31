@@ -8,10 +8,15 @@ const PLAYERS = [4, 5];
 // When the joker can be the called card: see possibleCalls() and run(). The keys are what's saved, so they stay the same if a label changes.
 const JOKER_CALLS = { never: 'Never', tens: '10 bids', allowed: 'Always' };
 const THREATS = 8; // cards listed under "Cards to watch"
-// How the games are shared between the calls: see run().
+const DISCARDS = 5; // discards listed, the best first
+const DISCARDS_TRIED = 8; // the ones the engine's weights like most: the best is hardly ever further down
+const DISCARD_GAMES = 4000; // the most played to compare them, as more would hardly help: see docs/simulation-notes.md
+// How the games are shared between the options: see playRounds().
 const FIRST_ROUND = 0.025; // of all games, for each call
+const FIRST_ROUND_DISCARD = 0.01; // the same for each discard, as there are more of them
 const FIRST_ROUND_MIN = 20;
 const CLEARLY_BEHIND = 2; // standard errors
+const TOO_CLOSE = 1; // standard errors: for discards this close, the engine's weights decide
 const EXTRA_SHARE = 0.1; // of all games, the least for each call that isn't compared: going alone, and the joker when it's only for 10 bids
 const NO_ENGINE = 'Could not load the engine. Run ./build.sh, then reload.';
 const FIXED_PARTNER = 255; // sent to the engine instead of a called card
@@ -26,7 +31,10 @@ const cardFace = (c) => (c === JOKER ? 'JK' : `${rankName(c)}<small>${SUITS[suit
 const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
 const state = { players: 4, games: 10000, hand: new Set(), trump: null, fixed: false, forced: true, jokerCalls: 'never', ...load() };
-let workers = [];
+const kitty = new Set(); // not saved: it's only for the results on screen
+let contract; // what the discards are for: the suggested bid and called card, and whether the bid is worth making
+let workers = []; // busy with the simulation or the discards, never both
+let simulating = false;
 let engine;
 
 function load() {
@@ -60,27 +68,38 @@ function button(html, onclick, className = '') {
 
 // --- Inputs ---
 
-const cardButtons = new Map();
-function buildInputs() {
-  for (let s = 0; s < 4; s++) {
+/** Fill an element with a button for every card, a row for each suit and one for the joker. Returns the buttons by card. */
+function cardGrid(id, onclick) {
+  const buttons = new Map();
+  for (let s = 0; s < 5; s++) {
     const row = document.createElement('div');
     row.className = 'suit';
-    for (let c = s * 13 + 12; c >= s * 13; c--) {
-      const b = button(cardFace(c), () => toggle(c), s > 1 ? 'red' : '');
-      b.setAttribute('aria-label', cardName(c));
-      cardButtons.set(c, b);
+    for (let c = s < 4 ? s * 13 + 12 : JOKER; c >= s * 13; c--) {
+      const b = button(cardFace(c), () => onclick(c), s === 2 || s === 3 ? 'red' : '');
+      b.setAttribute('aria-label', c === JOKER ? 'Joker' : cardName(c));
+      buttons.set(c, b);
       row.append(b);
     }
-    $('hand').append(row);
+    $(id).append(row);
   }
-  const joker = button(cardFace(JOKER), () => toggle(JOKER));
-  joker.setAttribute('aria-label', 'Joker');
-  cardButtons.set(JOKER, joker);
-  const jokerRow = document.createElement('div');
-  jokerRow.className = 'suit'; // so it's the size of the other cards
-  jokerRow.append(joker);
-  $('hand').append(jokerRow);
+  return buttons;
+}
 
+/** Show which cards of a grid are picked. Once there are `size`, or if they are `taken`, the others can't be. */
+function renderGrid(id, buttons, picked, size, taken = new Set()) {
+  for (const [c, b] of buttons) {
+    b.setAttribute('aria-pressed', picked.has(c));
+    b.disabled = taken.has(c) || (picked.size === size && !picked.has(c));
+    b.hidden = !exists(c, state.players);
+  }
+  $(id).classList.toggle('all-ranks', state.players === 5);
+}
+
+let handButtons;
+let kittyButtons;
+function buildInputs() {
+  handButtons = cardGrid('hand', toggle);
+  kittyButtons = cardGrid('kitty', toggleKitty);
   SUIT_NAMES.forEach((name, t) => {
     const b = button(t < 4 ? SUITS[t] : 'NT', () => change({ trump: t }), t === 2 || t === 3 ? 'red' : '');
     b.setAttribute('aria-label', name);
@@ -113,7 +132,8 @@ function buildInputs() {
     showSettings(false);
   });
   $('clear').onclick = () => change({ hand: new Set(), trump: null });
-  $('run').onclick = () => (workers.length ? stop('Stopped.') : run());
+  $('run').onclick = () => (simulating ? stop('Stopped.') : run());
+  $('kitty-clear').onclick = () => changeKitty(() => kitty.clear());
 }
 
 function showSettings(open) {
@@ -186,12 +206,7 @@ function render() {
   const full = state.hand.size === 10;
   const trump = currentTrump();
   $('count').textContent = `${state.hand.size} of 10`;
-  for (const [c, b] of cardButtons) {
-    b.setAttribute('aria-pressed', state.hand.has(c));
-    b.disabled = full && !state.hand.has(c);
-    b.hidden = !exists(c, state.players);
-  }
-  $('hand').classList.toggle('all-ranks', state.players === 5);
+  renderGrid('hand', handButtons, state.hand, 10);
   for (const b of $('players').children) b.setAttribute('aria-pressed', Number(b.dataset.players) === state.players);
   $('partner-fixed').checked = fixedPartner();
   $('partner-fixed').disabled = state.players !== 4;
@@ -211,9 +226,15 @@ function render() {
 
 // --- Simulation ---
 
-function stop(message) {
+function stopWorkers() {
   workers.forEach((w) => w.terminate());
   workers = [];
+}
+
+/** Stop the simulation, and any discards being compared. */
+function stop(message) {
+  stopWorkers();
+  simulating = false;
   $('progress').hidden = true;
   $('status').textContent = message;
   $('run').textContent = 'Simulate';
@@ -259,9 +280,81 @@ function tenInContention(ten, call, trump) {
   return others.every((o) => o.mean - mean <= CLEARLY_BEHIND * Math.hypot(o.error, error));
 }
 
+/** An option to play games with, and its results: the card to call and the cards known, as in worker.js. */
+const option = (called, cards) => ({
+  called,
+  cards,
+  tricks: Array(11).fill(0), // games by tricks taken
+  games: [], // tricks taken in each game. Options played side by side get the same deals in the same order.
+  lost: Array(JOKER + 1).fill(0), // games in which each card won the defenders a trick
+  alone: 0, // games without a partner
+});
+
 /**
- * Play the games, sharing them between the calls. Each call starts with a few. After every round the ones
- * clearly behind drop out and the rest double their games, so most go to the call that ends up on screen.
+ * Play `total` games, sharing them between the options. Each starts with `first` games. After every round `next`
+ * takes the options that played and returns those to go on with, the best first, and they double their games.
+ * Then `done` is called with the time taken. `id` is the progress bar's; the status is next to it.
+ */
+function playRounds({ options, total, first, next, done, fail, id }) {
+  const { players } = state;
+  const trump = currentTrump();
+  const forced = forcedCall();
+  const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+  const count = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
+  const [bar, status] = [$(id), $(id).nextElementSibling];
+  let playing = options;
+  let [played, each, running] = [0, 0, 0]; // games in all, games for each option still playing, busy workers
+  const started = performance.now();
+  bar.max = total;
+  bar.value = 0;
+  bar.hidden = false;
+  status.textContent = 'Dealing…';
+
+  const playRound = () => {
+    if (total - played < playing.length) playing = playing.slice(0, 1); // too few left to go round
+    const share = Math.floor((total - played) / playing.length);
+    const from = each;
+    each += playing.length > 1 ? Math.min(share, each || first) : share;
+    running = count;
+    workers.forEach((w, i) => w.postMessage({
+      options: playing.map(({ called, cards }) => ({ called, cards })), players, trump, forced, seed, from: from + i, to: each, step: count,
+    }));
+  };
+  const endRound = () => {
+    playing = next(playing, each);
+    if (played < total) return playRound();
+    stopWorkers();
+    done(`${total.toLocaleString()} games in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+  };
+  workers = Array.from({ length: count }, () => {
+    const w = new Worker('worker.js');
+    w.onerror = () => fail('Something went wrong while simulating.');
+    w.onmessage = ({ data }) => {
+      if (data.error) return fail(data.error);
+      data.batch.forEach((results, i) => {
+        for (const r of results) {
+          playing[i].tricks[r & 15]++;
+          playing[i].games.push(r & 15);
+          if (r & 16) playing[i].alone++;
+        }
+        played += results.length;
+      });
+      data.lost?.forEach((cards, i) => cards.forEach((n, c) => { playing[i].lost[c] += n; }));
+      bar.value = played;
+      status.textContent = `${played.toLocaleString()} of ${total.toLocaleString()} games`;
+      if (data.done && --running === 0) endRound();
+    };
+    return w;
+  });
+  playRound();
+}
+
+/** How many games each option starts with, for a share of all the games. */
+const firstRound = (total, share) => Math.max(FIRST_ROUND_MIN, Math.ceil(total * share));
+
+/**
+ * Simulate the calls. After every round the ones clearly behind drop out, so most games go to the call that
+ * ends up on screen.
  *
  * Two calls play alongside without being compared with the others, until they have EXTRA_SHARE of the games:
  * - Going alone, which is calling a card you hold. It's never suggested, only shown under "Going alone".
@@ -270,71 +363,146 @@ function tenInContention(ten, call, trump) {
  */
 function run() {
   if (!engine) return stop(NO_ENGINE);
+  stop('');
   const { players, games: total } = state;
   const trump = currentTrump();
-  const forced = forcedCall();
   const hand = [...state.hand];
-  const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-  const count = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
-  const tally = (called) => ({ called, tricks: Array(11).fill(0), lost: Array(JOKER + 1).fill(0), alone: 0 });
-  let calls = (fixedPartner() ? [FIXED_PARTNER] : possibleCalls(hand, players, trump)).map(tally);
-  const ten = jokerCalls() === 'tens' && !state.hand.has(JOKER) ? tally(JOKER) : null; // the call for 10 bids, if it has its own
-  const alone = fixedPartner() ? null : tally(hand[0]); // any card will do, as the simulation shows everyone your hand
-  let playing = [...calls, ten, alone].filter(Boolean);
-  let [played, each, running] = [0, 0, 0]; // games in all, games for each call still playing, busy workers
-  const started = performance.now();
+  let calls = (fixedPartner() ? [FIXED_PARTNER] : possibleCalls(hand, players, trump)).map((c) => option(c, hand));
+  const ten = jokerCalls() === 'tens' && !state.hand.has(JOKER) ? option(JOKER, hand) : null; // the call for 10 bids, if it has its own
+  const alone = fixedPartner() ? null : option(hand[0], hand); // any card will do, as the simulation shows everyone your hand
+  simulating = true;
   $('results').hidden = true;
   $('run').textContent = 'Stop';
-  $('progress').max = total;
-  $('progress').value = 0;
-  $('progress').hidden = false;
-  $('status').textContent = 'Dealing…';
-
-  const playRound = () => {
-    if (total - played < playing.length) playing = calls = calls.slice(0, 1); // too few left to go round
-    const share = Math.floor((total - played) / playing.length);
-    const round = each || Math.max(FIRST_ROUND_MIN, Math.ceil(total * FIRST_ROUND));
-    const from = each;
-    each += playing.length > 1 ? Math.min(share, round) : share;
-    running = count;
-    workers.forEach((w, i) => w.postMessage({
-      hand, players, trump, calls: playing.map((c) => c.called), forced, seed, from: from + i, to: each, step: count,
-    }));
-  };
-  const endRound = () => {
-    calls = contenders(calls);
-    const extras = playing.filter((c) => (c === ten || c === alone)
-      && (each < total * EXTRA_SHARE || (c === ten && tenInContention(ten, calls[0], trump))));
-    playing = [...calls, ...extras];
-    if (played < total) return playRound();
-    stop(`${total.toLocaleString()} games in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-    $('progress').hidden = false; // leave the full bar up until something changes
-    show({ call: calls[0], ten: ten ?? calls[0], alone, players, trump });
-  };
-  workers = Array.from({ length: count }, () => {
-    const w = new Worker('worker.js');
-    w.onerror = () => stop('Something went wrong while simulating.');
-    w.onmessage = ({ data }) => {
-      if (data.error) return stop(data.error);
-      data.batch.forEach((results, i) => {
-        for (const r of results) {
-          playing[i].tricks[r & 15]++;
-          if (r & 16) playing[i].alone++;
-        }
-        played += results.length;
-      });
-      data.lost?.forEach((cards, i) => cards.forEach((n, c) => { playing[i].lost[c] += n; }));
-      $('progress').value = played;
-      $('status').textContent = `${played.toLocaleString()} of ${total.toLocaleString()} games`;
-      if (data.done && --running === 0) endRound();
-    };
-    return w;
+  playRounds({
+    options: [...calls, ten, alone].filter(Boolean),
+    total,
+    first: firstRound(total, FIRST_ROUND),
+    id: 'progress',
+    next: (playing, each) => {
+      calls = contenders(calls.filter((c) => playing.includes(c)));
+      const extras = playing.filter((c) => (c === ten || c === alone)
+        && (each < total * EXTRA_SHARE || (c === ten && tenInContention(ten, calls[0], trump))));
+      return [...calls, ...extras];
+    },
+    done: (time) => {
+      stop(time);
+      $('progress').hidden = false; // leave the full bar up until something changes
+      show({ call: calls[0], ten: ten ?? calls[0], alone, players, trump });
+    },
+    fail: stop,
   });
-  playRound();
+}
+
+// --- Discards ---
+
+function toggleKitty(c) {
+  changeKitty(() => { if (!kitty.delete(c)) kitty.add(c); });
+}
+
+/** Change the kitty, then look for the best discard if it's complete. */
+function changeKitty(update) {
+  stopWorkers();
+  update();
+  renderDiscard();
+  if (kitty.size === 3) findDiscard();
+}
+
+function renderDiscard() {
+  const { bid, called, worthwhile } = contract;
+  const bidName = bid + trumpSymbol(currentTrump());
+  $('discard-contract').textContent = (worthwhile ? 'Assumes you bid ' : 'Every bid has a net loss on average, so this assumes the one that loses least: ')
+    + `${bidName}${called === FIXED_PARTNER ? '' : ` calling ${cardName(called)}`}.`;
+  $('discard-makes').textContent = `Makes ${bidName}`;
+  $('kitty-count').textContent = `${kitty.size} of 3`;
+  renderGrid('kitty', kittyButtons, kitty, 3, state.hand);
+  $('discard-progress').hidden = true;
+  $('discard-status').textContent = '';
+  $('discard-results').hidden = true;
+}
+
+/** How far option `a` is ahead of `b` on average, and the standard error, over the games both played. They are the same deals, so luck mostly cancels out. */
+function lead(a, b, value) {
+  const n = Math.min(a.games.length, b.games.length);
+  const gaps = Array.from({ length: n }, (_, i) => value(a.games[i]) - value(b.games[i]));
+  const mean = sum(gaps) / n;
+  return { mean, error: Math.sqrt(sum(gaps.map((g) => (g - mean) ** 2))) / n };
+}
+
+/**
+ * Play the most promising discards on the same deals and show the ones with the most net points for the bid.
+ * The results show after the first round and get better with each one, as five players can take a while.
+ */
+function findDiscard() {
+  const { bid, called } = contract;
+  const trump = currentTrump();
+  const value = (t) => engine.score(trump, bid, t) - engine.defender_points(t);
+  new Uint8Array(engine.memory.buffer, engine.input(), 13).set([...state.hand, ...kitty]);
+  const count = Math.min(DISCARDS_TRIED, engine.discards(state.players, trump, called));
+  const total = Math.min(DISCARD_GAMES, state.games);
+  const options = Array.from({ length: count }, (_, i) => (
+    option(called, [...new Uint8Array(engine.memory.buffer, engine.discard_list() + i * 13, 13)])));
+  const favorite = options[0]; // the engine lists the one its weights like most first
+  let trusted = true; // until the favorite falls clearly behind
+  playRounds({
+    options,
+    total,
+    first: firstRound(total, FIRST_ROUND_DISCARD),
+    id: 'discard-progress',
+    next: (playing) => {
+      const leader = playing.reduce((a, b) => (lead(b, a, value).mean > 0 ? b : a));
+      const within = (o, errors) => {
+        const { mean, error } = lead(leader, o, value);
+        return mean <= errors * error;
+      };
+      // The weights are a good guide, so with few games it takes more than a narrow lead to overrule them.
+      trusted &&= within(favorite, CLEARLY_BEHIND);
+      showDiscards(options, trusted && within(favorite, TOO_CLOSE) ? favorite : leader, value);
+      return [leader, ...playing.filter((o) => o !== leader && within(o, CLEARLY_BEHIND))];
+    },
+    done: (time) => { $('discard-status').textContent = time; },
+    fail: (message) => {
+      stopWorkers();
+      $('discard-progress').hidden = true;
+      $('discard-status').textContent = message;
+    },
+  });
+}
+
+/** List the discards by `value`, the suggested one first. */
+function showDiscards(options, best, value) {
+  const { bid, called } = contract;
+  // The others may have stopped early, so they are measured against the best one's results on the same games.
+  const mean = (o, v) => average(best.tricks, v).mean - lead(best, o, v).mean;
+  const rows = options.map((o) => ({
+    o,
+    value: mean(o, value),
+    tricks: mean(o, (t) => t),
+    makes: Math.min(1, Math.max(0, mean(o, (t) => (t >= bid ? 1 : 0)))),
+  })).sort((a, b) => (b.o === best) - (a.o === best) || b.value - a.value).slice(0, DISCARDS);
+  const buried = (o) => o.cards.slice(10).sort((a, b) => (a === JOKER) - (b === JOKER) || suitOf(a) - suitOf(b) || b - a);
+
+  $('discard-best').replaceChildren(...buried(best).map((c) => {
+    const li = document.createElement('li');
+    li.innerHTML = cardTile(c);
+    return li;
+  }));
+  $('discard-alone').hidden = !kitty.has(called);
+  $('discard-alone').textContent = `${cardName(called)} is in the kitty, so you’re playing alone.`;
+  $('discards').replaceChildren(...rows.map(({ o, tricks, makes }) => {
+    const tr = document.createElement('tr');
+    if (o === best) tr.className = 'best';
+    for (const text of [buried(o).map(cardName).join(' '), tricks.toFixed(2), pct(makes)]) tr.insertCell().textContent = text;
+    return tr;
+  }));
+  if (!$('discard-results').hidden) return; // already on screen, from an earlier round
+  $('discard-results').hidden = false;
+  $('discard-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 // --- Results ---
 
+const trumpSymbol = (trump) => (trump < 4 ? SUITS[trump] : 'NT');
+const cardTile = (c) => `<span class="card${c !== JOKER && suitOf(c) > 1 ? ' red' : ''}">${cardFace(c)}</span>`;
 const pct = (x) => (x > 0 && x < 0.01 ? '<1%' : x < 1 && x > 0.99 ? '>99%' : `${Math.round(x * 100)}%`);
 const signed = (x) => (Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '') + Math.abs(Math.round(x));
 
@@ -376,7 +544,7 @@ function show({ call, ten, alone, players, trump }) {
   const taken = average(tricks).mean.toFixed(1);
   const defenders = average(tricks, engine.defender_points).mean.toFixed(1);
   const fixed = called === FIXED_PARTNER;
-  const symbol = trump < 4 ? SUITS[trump] : 'NT';
+  const symbol = trumpSymbol(trump);
 
   $('title').textContent = `${players} players: ${SUIT_NAMES[trump]}, ${fixed ? 'partner opposite' : `calling ${cardName(called)}`}`;
   $('summary').textContent = best
@@ -397,13 +565,15 @@ function show({ call, ten, alone, players, trump }) {
   $('threats-section').hidden = !threats.length;
   $('threats').replaceChildren(...threats.map(({ n, c }) => {
     const li = document.createElement('li');
-    const red = c !== JOKER && suitOf(c) > 1;
-    li.innerHTML = `<span class="card${red ? ' red' : ''}">${cardFace(c)}</span>`;
+    li.innerHTML = cardTile(c);
     li.append(pct(n / total));
     return li;
   }));
   $('alone').hidden = !alone;
   if (alone) showAlone(alone.tricks, players, trump, symbol);
+  contract = { bid: top.bid, called: top.by.called, worthwhile: Boolean(best) };
+  kitty.clear();
+  renderDiscard();
   $('results').hidden = false;
   $('results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }

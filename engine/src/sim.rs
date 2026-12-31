@@ -55,11 +55,11 @@ pub struct Outcome {
     pub lost: Vec<Card>,
 }
 
-/// A hand is playable if it has ten different real cards and calls a real one.
+/// A hand is playable if it has ten different real cards, or 13 with the kitty, and calls a real one.
 /// Calling nothing means a fixed partner, which takes four players.
 pub fn valid(hand: &[Card], players: usize, trump: usize, called: Option<Card>) -> bool {
     (4..=MAX_PLAYERS).contains(&players)
-        && hand.len() == 10
+        && matches!(hand.len(), 10 | 13)
         && trump <= NO_TRUMP
         && called.map_or(players == 4, |c| exists(c, players))
         && hand.iter().enumerate().all(|(i, &c)| exists(c, players) && !hand[..i].contains(&c))
@@ -71,17 +71,36 @@ pub fn valid(hand: &[Card], players: usize, trump: usize, called: Option<Card>) 
 /// Calling a card from `hand` means going alone. Which one makes no difference, as all hands are visible.
 /// With `forced`, a partner must play the called card on the first trick of its suit.
 pub fn play(sv: &mut Solver, hand: &[Card], players: usize, trump: usize, called: Option<Card>, forced: bool, seed: u32, index: u32) -> Outcome {
-    let mut rng = Rng::new((seed as u64) << 32 | index as u64);
-    let Deal { others, rest: kitty } = deal(hand, players, &mut rng);
+    let Deal { others, rest: kitty } = deal(hand, players, &mut game_rng(seed, index));
     let mut all = hand.to_vec();
     all.extend(&kitty);
-    let alone = called.is_some_and(|c| all.contains(&c));
-    let partner_card = called.filter(|_| !alone);
-    let kept = choose(&all, trump, partner_card);
+    let kept = choose(&all, trump, partner_card(&all, called));
+    finish(sv, &all, kept, others, trump, called, forced)
+}
+
+/// Like `play`, but with the kitty and the discard known: `cards` are the ten to keep, then the three to bury.
+/// The other hands don't depend on the order of `cards`, so different discards can be compared on the same games.
+pub fn play_discard(sv: &mut Solver, cards: &[Card], players: usize, trump: usize, called: Option<Card>, forced: bool, seed: u32, index: u32) -> Outcome {
+    let others = deal(cards, players, &mut game_rng(seed, index)).others;
+    finish(sv, cards, cards[..10].to_vec(), others, trump, called, forced)
+}
+
+fn game_rng(seed: u32, index: u32) -> Rng {
+    Rng::new((seed as u64) << 32 | index as u64)
+}
+
+/// The called card if a partner holds it: not the bidder, who has seen the 13 cards in `all`.
+pub fn partner_card(all: &[Card], called: Option<Card>) -> Option<Card> {
+    called.filter(|c| !all.contains(c))
+}
+
+/// Play out the game once the bidder has picked the cards to keep from the 13 in `all`.
+fn finish(sv: &mut Solver, all: &[Card], kept: Vec<Card>, others: Vec<Vec<Card>>, trump: usize, called: Option<Card>, forced: bool) -> Outcome {
+    let partner_card = partner_card(all, called);
     let att = called.map_or_else(|| vec![true, false, true, false], |c| sides(&others, c));
     let hands: Vec<_> = std::iter::once(kept).chain(others).collect();
     let tricks = sv.solve(&hands, trump, 0, &att, partner_card.filter(|_| forced));
-    Outcome { tricks, alone, lost: sv.losses(&hands, 0, tricks) }
+    Outcome { tricks, alone: called.is_some() && partner_card.is_none(), lost: sv.losses(&hands, 0, tricks) }
 }
 
 #[cfg(test)]
@@ -90,6 +109,7 @@ mod tests {
     use crate::solver::Solver;
 
     use crate::cards::{card, JOKER};
+    use crate::discard::{candidates, discards};
 
     #[test]
     fn deals_are_complete() {
@@ -153,6 +173,42 @@ mod tests {
                     assert_eq!((o.tricks, o.alone, o.lost.len()), (want, true, 10 - want as usize));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_known_kitty_plays_like_a_dealt_one() {
+        let mut sv = Solver::new();
+        for (players, trump, called) in [(4, 0, Some(card(3, 14))), (4, NO_TRUMP, None), (5, 2, Some(JOKER))] {
+            let hand: Vec<Card> = deck(players).into_iter().step_by(4).filter(|&c| Some(c) != called).take(10).collect();
+            let mut alone = 0;
+            for i in 0..30 {
+                let mut all = hand.clone();
+                all.extend(deal(&hand, players, &mut Rng::new(i as u64)).rest);
+                assert!(valid(&all, players, trump, called));
+                let partner = partner_card(&all, called);
+                let best = choose(&all, trump, partner);
+                let options = discards(&all, trump, partner);
+                assert_eq!(options.len(), candidates(&all, trump).len());
+                // The first one is the one the simulation would pick, and all are the same 13 cards.
+                assert_eq!(options[0][..10], best);
+                for o in &options {
+                    let (mut a, mut b) = (o.clone(), all.clone());
+                    (a.sort(), b.sort());
+                    assert_eq!(a, b);
+                }
+                // Same deal, solved directly.
+                let others = deal(&all, players, &mut Rng::new(1 << 32 | i as u64)).others;
+                let att = called.map_or(vec![true, false, true, false], |c| sides(&others, c));
+                for cards in [&options[0], &options[options.len() - 1]] {
+                    let hands: Vec<_> = std::iter::once(cards[..10].to_vec()).chain(others.clone()).collect();
+                    let want = sv.solve(&hands, trump, 0, &att, partner);
+                    let o = play_discard(&mut sv, cards, players, trump, called, true, 1, i);
+                    assert_eq!((o.tricks, o.alone, o.lost.len()), (want, called.is_some_and(|c| all.contains(&c)), 10 - want as usize));
+                    alone += o.alone as u32;
+                }
+            }
+            assert_eq!(alone > 0, called.is_some(), "the called card should turn up in a few of the 30 kitties");
         }
     }
 
