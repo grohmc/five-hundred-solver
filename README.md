@@ -26,8 +26,9 @@ The results show:
   These are net points: yours minus the defenders'.
 - **Cards to watch**: the cards that most often win tricks for the defenders.
 - **Going alone**: how you'd do without a partner.
-- **What to discard**: which three cards to bury once you've seen the kitty, with the tricks you'd average and how
-  often you'd make the bid for each of the best choices. It assumes you made the suggested bid and call.
+- **What to discard**: which three cards to bury once you've seen the kitty, with the tricks you'd average, how
+  often you'd make the bid and the net points for each of the best choices. It assumes you made the suggested bid
+  and call.
 
 The simulated players see everyone's cards and never make a mistake. Real games are messier, so
 use the numbers as a guide.

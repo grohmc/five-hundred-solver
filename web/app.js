@@ -527,11 +527,11 @@ function showDiscards(options, best, value) {
   }));
   $('discard-alone').hidden = !kitty.has(called);
   $('discard-alone').replaceChildren(cardText(called), ' is in the kitty, so you’re playing alone.');
-  $('discards').replaceChildren(...rows.map(({ o, tricks, makes }) => {
+  $('discards').replaceChildren(...rows.map(({ o, value, tricks, makes }) => {
     const tr = document.createElement('tr');
     if (o === best) tr.className = 'best';
     tr.insertCell().append(...buried(o).flatMap((c) => [cardText(c), ' ']));
-    for (const text of [tricks.toFixed(2), pct(makes)]) tr.insertCell().textContent = text;
+    for (const text of [tricks.toFixed(2), pct(makes), signed(value, 1)]) tr.insertCell().textContent = text; // a decimal, as they can be close
     return tr;
   }));
   if (!$('discard-results').hidden) return; // already on screen, from an earlier round
@@ -555,7 +555,10 @@ const bidText = (bid, trump) => suited(bid + trumpSymbol(trump), trump);
 /** The parts of "8♥ calling J♦", or only the bid with a fixed partner. */
 const bidAndCall = (bid, trump, called) => [bidText(bid, trump), ...(called === FIXED_PARTNER ? [] : [' calling ', cardText(called)])];
 const pct = (x) => (x > 0 && x < 0.01 ? '<1%' : x < 1 && x > 0.99 ? '>99%' : `${Math.round(x * 100)}%`);
-const signed = (x) => (Math.round(x) > 0 ? '+' : Math.round(x) < 0 ? '−' : '') + Math.abs(Math.round(x));
+function signed(x, decimals = 0) {
+  const size = Math.abs(x).toFixed(decimals);
+  return (Number(size) === 0 ? '' : x > 0 ? '+' : '−') + size;
+}
 
 /** Fill a table with the results of each bid, `best` in bold. `calls` adds the called cards. */
 function fillTable(id, bids, best, trump, calls) {
