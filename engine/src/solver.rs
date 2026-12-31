@@ -15,11 +15,14 @@
 
 use crate::cards::{effective, Card, MAX_PLAYERS};
 
-/// About a million entries (32 MB).
-const TT_BITS: u32 = 20;
-/// Entries that share a slot. Hands with many free discards need this many: positions
-/// with the same suit lengths all land in one slot.
-const WAYS: usize = 64;
+/// The table is made of 65,536 lists. Positions with the same suit lengths share one, and it has to keep
+/// them all: some deals have hundreds, and solving them again and again can make a deal 15 times slower.
+const LIST_BITS: u32 = 16;
+/// Most entries in the table (32 MB). If it fills up it starts over, but only about one deal in a thousand
+/// needs even a tenth of that.
+const MAX_ENTRIES: usize = 1 << 20;
+/// Marks the end of a list.
+const END: u32 = u32::MAX;
 const NO_MOVE: u8 = 255;
 
 /// For each suit, the lowest rank that mattered; everything below is interchangeable.
@@ -33,7 +36,8 @@ struct Entry {
     /// Owners of the cards that mattered: `Solver::owners` must equal `high` on the bits in `mask`.
     high: u64,
     mask: u64,
-    gen: u32,
+    /// The next entry in its list.
+    next: u32,
     /// Leader, tricks left and whether the no-trump joker is still out.
     place: u8,
     lo: u8,
@@ -76,7 +80,9 @@ pub struct Solver {
     /// pattern[suit][mask]: the same for all masks whose cards have the same owners in
     /// the same order. The pattern of the top few cards is the top bits of the pattern.
     pattern: [Vec<u16>; 4],
-    tt: Vec<Entry>,
+    entries: Vec<Entry>,
+    /// The first entry of each list, and the table it belongs to: older ones count as empty.
+    lists: Vec<(u32, u32)>,
     gen: u32,
     pub nodes: u64,
 }
@@ -111,7 +117,6 @@ fn both(a: Cut, b: Cut) -> Cut {
 
 impl Solver {
     pub fn new() -> Self {
-        let empty = Entry { key: 0, high: 0, mask: 0, gen: 0, place: 0, lo: 0, hi: 0, mv: NO_MOVE };
         Solver {
             players: 4,
             hand: [[0; 5]; MAX_PLAYERS],
@@ -121,7 +126,8 @@ impl Solver {
             called: (0, 0, 0),
             lens: 0,
             pattern: Default::default(),
-            tt: vec![empty; 1 << TT_BITS],
+            entries: vec![],
+            lists: vec![(0, END); 1 << LIST_BITS],
             gen: 0,
             nodes: 0,
         }
@@ -132,7 +138,7 @@ impl Solver {
     /// has to play it when the suit is led, and lead it before anything else in the suit.
     /// When they can't follow suit, they are free to play anything.
     pub fn solve(&mut self, hands: &[Vec<Card>], trump: usize, leader: usize, att: &[bool], forced: Option<Card>) -> u32 {
-        self.gen += 1;
+        self.forget();
         self.trump = trump;
         self.players = hands.len();
         self.att = [false; MAX_PLAYERS];
@@ -247,6 +253,18 @@ impl Solver {
             }
             r = next;
         }
+    }
+
+    /// Empty the table.
+    fn forget(&mut self) {
+        self.gen += 1;
+        self.entries.clear();
+    }
+
+    /// The first entry in a list, or `END`.
+    fn first(&self, list: usize) -> u32 {
+        let (gen, first) = self.lists[list];
+        if gen == self.gen { first } else { END }
     }
 
     /// The called card's bit if it is in suit `s` and player `p` still holds it, otherwise 0.
@@ -433,33 +451,41 @@ impl Solver {
         let place = (leader as u8) << 5 | (n as u8) << 1 | (self.rem[4] != 0) as u8;
         let key = self.key();
         let hash = (key ^ (place as u64) << 56 ^ key >> 29).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        let slot = (hash >> (64 - TT_BITS)) as usize & !(WAYS - 1);
+        let list = (hash >> (64 - LIST_BITS)) as usize;
         let owners = self.owners(&[0; 4]);
         let mut hint = NO_MOVE;
-        for i in slot..slot + WAYS {
-            let e = &self.tt[i];
-            if e.gen != self.gen {
-                break;
+        let mut i = self.first(list);
+        let mut before = END;
+        while i != END {
+            let e = self.entries[i as usize];
+            if e.key == key && e.place == place {
+                if hint == NO_MOVE {
+                    hint = e.mv;
+                }
+                if owners & e.mask == e.high && (e.lo as i32 >= need || (e.hi as i32) < need) {
+                    if before != END {
+                        // Move it to the front.
+                        self.entries[before as usize].next = e.next;
+                        self.entries[i as usize].next = self.lists[list].1;
+                        self.lists[list].1 = i;
+                    }
+                    return (e.lo as i32 >= need, self.cut_of(e.high));
+                }
             }
-            if e.key != key || e.place != place {
-                continue;
-            }
-            if hint == NO_MOVE {
-                hint = e.mv;
-            }
-            if owners & e.mask == e.high && (e.lo as i32 >= need || (e.hi as i32) < need) {
-                let found = *e;
-                self.tt[slot..=i].rotate_right(1);
-                return (found.lo as i32 >= need, self.cut_of(found.high));
-            }
+            before = i;
+            i = e.next;
         }
 
         let (moves, count) = self.leads(leader, hint);
         let mut result = !side;
         let mut cut = NOTHING;
         let mut best = NO_MOVE;
+        let mut same = [0; 5];
         for m in &moves[..count] {
             let (s, bit) = (m.suit as usize, 1u16 << m.rank);
+            if m.rank < same[s] {
+                continue;
+            }
             self.hand[leader][s] ^= bit;
             self.lens -= one(leader, s);
             let t = Trick { led: m.led as usize, suit: s, rank: m.rank, winner: leader };
@@ -476,6 +502,7 @@ impl Solver {
                 break;
             }
             cut = both(cut, c);
+            self.note_same(leader, m, &c, &mut same);
         }
 
         let high = self.owners(&cut);
@@ -484,8 +511,12 @@ impl Solver {
             k << 16 | (h | h.wrapping_neg()) as u64
         });
         let (lo, hi) = if result { (need as u8, n as u8) } else { (0, need as u8 - 1) };
-        self.tt[slot..slot + WAYS].rotate_right(1);
-        self.tt[slot] = Entry { key, high, mask, gen: self.gen, place, lo, hi, mv: best };
+        if self.entries.len() == MAX_ENTRIES {
+            self.forget();
+        }
+        let next = self.first(list);
+        self.lists[list] = (self.gen, self.entries.len() as u32);
+        self.entries.push(Entry { key, high, mask, next, place, lo, hi, mv: best });
         (result, cut)
     }
 
@@ -501,6 +532,16 @@ impl Solver {
             }
         }
         cut
+    }
+
+    /// After a play that failed: if its rank didn't matter, the player's other cards of the suit below
+    /// the cut fail in the same way. `same` holds the rank below which that goes for each suit.
+    fn note_same(&self, p: usize, m: &Play, cut: &Cut, same: &mut [u8; 5]) {
+        let s = m.suit as usize;
+        // The called card is never like the others, and it matters how many are above it.
+        if s < 4 && m.rank < cut[s] && self.held(p, s) == 0 {
+            same[s] = same[s].max(cut[s]);
+        }
     }
 
     fn follow(&mut self, pos: usize, p: usize, t: Trick, played: &mut [(u8, u8); MAX_PLAYERS], n: i32, need: i32) -> (bool, Cut) {
@@ -522,8 +563,12 @@ impl Solver {
         let (moves, count) = self.replies(pos, p, &t);
         let side = self.att[p];
         let mut cut = NOTHING;
+        let mut same = [0; 5];
         for m in &moves[..count] {
             let (s, bit) = (m.suit as usize, 1u16 << m.rank);
+            if m.rank < same[s] {
+                continue;
+            }
             self.hand[p][s] ^= bit;
             self.lens -= one(p, s);
             let next = if self.beats(s, m.rank, &t) {
@@ -540,6 +585,7 @@ impl Solver {
                 return (side, c);
             }
             cut = both(cut, c);
+            self.note_same(p, m, &c, &mut same);
         }
         (!side, cut)
     }

@@ -149,6 +149,19 @@ mod tests {
     }
 
     #[test]
+    fn long_searches_do_not_blow_up() {
+        // Going alone against four in hearts, with hundreds of positions for some suit lengths. This game took
+        // 39 million nodes instead of 0.7 million when the solver couldn't remember them all, and tried low
+        // cards that were bound to fail like the one before.
+        let mut cards = vec![card(3, 11), card(2, 11), card(3, 14), card(3, 13), card(3, 10), card(3, 7)];
+        cards.extend([card(2, 9), card(0, 14), card(0, 13), card(0, 5)]);
+        cards.extend([card(1, 12), card(1, 6), card(1, 4)]); // buried
+        let mut sv = Solver::new();
+        assert_eq!(play_discard(&mut sv, &cards, 5, 3, Some(card(2, 11)), true, 12345, 600).tricks, 6);
+        assert!(sv.nodes < 2_000_000, "{} nodes", sv.nodes);
+    }
+
+    #[test]
     fn called_card_is_in_the_kitty_one_time_in_eleven() {
         let hand: Vec<Card> = deck(4)[..10].to_vec();
         let mut rng = Rng::new(5);
