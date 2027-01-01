@@ -11,8 +11,7 @@ const THREATS = 8; // cards listed under "Cards to watch"
 const DISCARDS = 5; // discards listed, the best first
 const DISCARDS_TRIED = 8; // the ones the engine's weights like most: the best is hardly ever further down
 // How the games are shared between the options: see playRounds().
-const FIRST_ROUND = 0.025; // of all games, for each call
-const FIRST_ROUND_DISCARD = 0.01; // the same for each discard, as there are more of them
+const FIRST_ROUND = 0.025; // of all games, for each call or discard
 const FIRST_ROUND_MIN = 20;
 const CLEARLY_BEHIND = 2; // standard errors
 const TOO_CLOSE = 1; // standard errors: for discards this close, the engine's weights decide
@@ -300,18 +299,19 @@ const option = (called, cards) => ({
 });
 
 /**
- * Play `total` games, sharing them between the options. Each starts with `first` games. After every round `next`
+ * Play `total` games, sharing them between the options. Each starts with FIRST_ROUND of them. After every round `next`
  * takes the options that played and returns those to go on with, the best first, and they double their games.
  * Then `done` is called with the time taken. While the games are played, `refresh` gets the options still
  * playing every REFRESH ms. `id` is the progress bar's; the status is next to it.
  */
-function playRounds({ options, total, first, next, refresh, done, fail, id }) {
+function playRounds({ options, total, next, refresh, done, fail, id }) {
   const { players } = state;
   const trump = currentTrump();
   const forced = forcedCall();
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
   const count = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
   const [bar, status] = [$(id), $(id).nextElementSibling];
+  const first = Math.max(FIRST_ROUND_MIN, Math.ceil(total * FIRST_ROUND)); // games for each option
   let playing = options;
   let [played, each, running] = [0, 0, 0]; // games in all, games for each option still playing, busy workers
   const started = performance.now();
@@ -362,9 +362,6 @@ function playRounds({ options, total, first, next, refresh, done, fail, id }) {
   playRound();
 }
 
-/** How many games each option starts with, for a share of all the games. */
-const firstRound = (total, share) => Math.max(FIRST_ROUND_MIN, Math.ceil(total * share));
-
 /**
  * Simulate the calls. After every round the ones clearly behind drop out, so most games go to the call that
  * ends up on screen. The results show early on and are updated as the games come in.
@@ -391,7 +388,6 @@ function run() {
   playRounds({
     options: [...calls, ten, alone].filter(Boolean),
     total,
-    first: firstRound(total, FIRST_ROUND),
     id: 'progress',
     next: (playing, each) => {
       calls = contenders(calls.filter((c) => playing.includes(c)));
@@ -498,7 +494,6 @@ function findDiscard() {
   playRounds({
     options,
     total,
-    first: firstRound(total, FIRST_ROUND_DISCARD),
     id: 'discard-progress',
     next: (playing) => {
       const leader = leading(playing);

@@ -45,7 +45,7 @@ there are 5,456 possible ones, so about one game in 5,456 had the right one. Eac
 discard, the one the [weights](discard-tuning.md) pick.
 
 So the app plays new games. It knows 13 cards by then, and the 8 discards the weights like most play the same
-deals of the rest. That way luck mostly cancels out, and it takes fewer games to tell the discards apart. Each discard starts with 1% of the games (at least 20),
+deals of the rest. That way luck mostly cancels out, and it takes fewer games to tell the discards apart. Each discard starts with 2.5% of the games (at least 20),
 and they drop out like the calls do, except that the standard errors are of the differences between two discards on the
 same deals.
 
