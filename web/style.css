@@ -64,8 +64,10 @@ progress::-webkit-progress-bar { background: var(--line); }
 progress::-webkit-progress-value { background: var(--bar); }
 progress::-moz-progress-bar { background: var(--bar); }
 .status { min-height: 1.45em; color: var(--muted); margin: 8px 0 16px; }
-#results, #discard-results { scroll-margin-top: 120px; } /* keeps the Stop button and progress in view above it */
-#discard, #discard-run { margin-top: 20px; }
+#results, #discard-results { scroll-margin-top: 128px; } /* keeps the Stop button and progress in view above it */
+#results, #discard { margin-top: 24px; padding-top: 24px; border-top: 2px solid var(--line); } /* set apart from the section above */
+#results > h2, #discard > h2 { font-size: 20px; }
+#discard-run { margin-top: 20px; }
 #summary { margin: 0; }
 #chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 #chart text { fill: var(--text); font-size: 13px; text-anchor: middle; }
