@@ -32,7 +32,7 @@ const suitClass = (s) => (s === 2 || s === 3 ? 'red' : ''); // also for NT and t
 // Four players leave out the 2s, 3s and black 4s.
 const exists = (c, players) => c === JOKER || players === 5 || rankOf(c) >= (suitOf(c) < 2 ? 5 : 4);
 
-const state = { players: 4, games: 10000, hand: new Set(), trump: null, fixed: false, forced: true, jokerCalls: 'never', ...load() };
+const state = { players: 4, games: 10000, hand: new Set(), trump: null, fixed: false, forced: true, jokerCalls: 'tens', ...load() };
 const kitty = new Set(); // not saved: it's only for the results on screen
 let contract; // what the discards are for: the suggested bid and called card, and whether the bid is worth making
 let workers = []; // busy with the simulation or the discards, never both
