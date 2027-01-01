@@ -136,6 +136,7 @@ function buildInputs() {
   $('clear').onclick = () => change({ hand: new Set(), trump: null });
   $('run').onclick = () => (simulating ? stopEarly() : run());
   $('kitty-clear').onclick = () => changeKitty(() => kitty.clear());
+  $('discard-run').onclick = () => (workers.length ? stopDiscardEarly() : findDiscard()); // the simulation is over by now, so only discards keep them busy
 }
 
 function showSettings(open) {
@@ -430,12 +431,10 @@ function toggleKitty(c) {
   changeKitty(() => { if (!kitty.delete(c)) kitty.add(c); });
 }
 
-/** Change the kitty, then look for the best discard if it's complete. */
+/** Change the kitty, dropping the results for the old one. */
 function changeKitty(update) {
-  stopWorkers();
   update();
   renderDiscard();
-  if (kitty.size === 3) findDiscard();
 }
 
 function renderDiscard() {
@@ -448,9 +447,22 @@ function renderDiscard() {
   $('discard-makes').replaceChildren('Makes ', bidText(bid, trump));
   $('kitty-count').textContent = `${kitty.size} of 3`;
   renderGrid('kitty', kittyButtons, kitty, 3, state.hand);
-  $('discard-progress').hidden = true;
-  $('discard-status').textContent = '';
+  $('discard-run').disabled = kitty.size !== 3;
+  stopDiscard('');
   $('discard-results').hidden = true;
+}
+
+/** Stop comparing discards. */
+function stopDiscard(message) {
+  stopWorkers();
+  $('discard-progress').hidden = true;
+  $('discard-status').textContent = message;
+  $('discard-run').textContent = 'Simulate';
+}
+
+/** Stop comparing discards, but keep the results so far if there are any. */
+function stopDiscardEarly() {
+  stopDiscard($('discard-results').hidden ? 'Stopped.' : `Stopped after ${$('discard-progress').value.toLocaleString()} games.`);
 }
 
 /** How far option `a` is ahead of `b` on average, and the standard error, over the games both played. They are the same deals, so luck mostly cancels out. */
@@ -466,6 +478,8 @@ function lead(a, b, value) {
  * The results show early on and are updated as the games come in, as five players can take a while.
  */
 function findDiscard() {
+  renderDiscard(); // clears the results of an earlier run
+  $('discard-run').textContent = 'Stop';
   const { bid, called } = contract;
   const trump = currentTrump();
   const value = (t) => engine.score(trump, bid, t) - engine.defender_points(t);
@@ -498,12 +512,11 @@ function findDiscard() {
       const leader = leading(playing);
       if (!$('discard-results').hidden || leader.games.length >= FIRST_RESULTS) update(leader);
     },
-    done: (time) => { $('discard-status').textContent = time; },
-    fail: (message) => {
-      stopWorkers();
-      $('discard-progress').hidden = true;
-      $('discard-status').textContent = message;
+    done: (time) => {
+      stopDiscard(time);
+      $('discard-progress').hidden = false; // leave the full bar up until something changes
     },
+    fail: stopDiscard,
   });
 }
 
