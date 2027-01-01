@@ -297,7 +297,6 @@ const option = (called, cards) => ({
   tricks: Array(11).fill(0), // games by tricks taken
   games: [], // tricks taken in each game. Options played side by side get the same deals in the same order.
   lost: Array(JOKER + 1).fill(0), // games in which each card won the defenders a trick
-  alone: 0, // games without a partner
 });
 
 /**
@@ -347,7 +346,6 @@ function playRounds({ options, total, first, next, refresh, done, fail, id }) {
         for (const r of results) {
           playing[i].tricks[r & 15]++;
           playing[i].games.push(r & 15);
-          if (r & 16) playing[i].alone++;
         }
         played += results.length;
       });
@@ -385,7 +383,7 @@ function run() {
   let calls = (fixedPartner() ? [FIXED_PARTNER] : possibleCalls(hand, players, trump)).map((c) => option(c, hand));
   const ten = jokerCalls() === 'tens' && !state.hand.has(JOKER) ? option(JOKER, hand) : null; // the call for 10 bids, if it has its own
   const alone = fixedPartner() ? null : option(hand[0], hand); // any card will do, as the simulation shows everyone your hand
-  const results = (call) => ({ call, ten: ten ?? call, alone, players, trump });
+  const results = (call) => ({ call, ten: ten ?? call, alone, trump });
   simulating = true;
   $('results').hidden = true;
   $('discard').hidden = true; // until the bid is settled, and the workers are free
@@ -599,14 +597,11 @@ function showThreats(id, lost, total) {
 }
 
 /** Fill in "Going alone". The best bid is named even at a loss, as that can be worth it to deny someone else the points. */
-function showAlone(tricks, players, trump) {
+function showAlone(tricks, trump) {
   const bids = bidResults(() => ({ tricks }), trump);
   const best = bestBid(bids);
   $('alone-summary').replaceChildren('Best bid alone: ', bidText(best.bid, trump), `, worth ${signed(best.mean)} net points on average. `
     + `You take ${average(tricks).mean.toFixed(1)} tricks on average.`);
-  $('alone-note').textContent = `If you call a card you hold, you have no partner and the other ${players - 1} players defend together. `
-    + `These results are from ${sum(tricks).toLocaleString()} games of their own. It doesn’t matter which of your cards you call, `
-    + 'as everyone in the simulation sees every hand. At the table the defenders may not know that you’re alone, which can help you.';
   fillTable('alone-bids', bids, best, trump, false);
 }
 
@@ -614,15 +609,14 @@ function showAlone(tricks, players, trump) {
  * Show the games of `call`, and those of `ten` for a 10 bid. They are the same unless 10 bids have their own call.
  * The games of `alone`, if any, have a table of their own.
  */
-function show({ call, ten, alone, players, trump }) {
+function show({ call, ten, alone, trump }) {
   const bids = bidResults((bid) => (bid === 10 ? ten : call), trump);
   const top = bestBid(bids);
   const best = top.mean > 0 ? top : null; // better not to bid
   // Everything else but "Going alone" is about the call for the best bid.
-  const { called, tricks, lost, alone: inKitty } = best ? best.by : call;
+  const { called, tricks, lost } = best ? best.by : call;
   const total = sum(tricks); // fewer than were played if several calls were tried
   const taken = average(tricks).mean.toFixed(1);
-  const defenders = average(tricks, engine.defender_points).mean.toFixed(1);
   const fixed = called === FIXED_PARTNER;
 
   $('summary').replaceChildren(
@@ -632,18 +626,10 @@ function show({ call, ten, alone, players, trump }) {
   );
   $('call-heading').hidden = fixed;
   fillTable('bids', bids, best, trump, !fixed);
-  const ownTen = ten !== call;
-  $('note').textContent = `Net points are yours minus the defenders’, who get 10 per trick (${defenders} on average here). `
-    + (fixed ? '' : (call.called === JOKER ? 'JK was the only call tried, as it’s the strongest card you lack. '
-      : `Of the calls tried${ownTen ? ' for bids up to 9' : ''}, the highest card you lack in each suit, ${cardName(call.called)} took the most tricks. `)
-      + `These results are from its ${sum(call.tricks).toLocaleString()} games. `
-      + (ownTen ? `A 10 bid calls JK, the strongest card you lack, and has ${sum(ten.tricks).toLocaleString()} games of its own. ` : '')
-      + `${cardName(called)} was in the kitty in ${pct(inKitty / total)} of its games, and you played those alone. `)
-    + `The ± is the 95% margin from the number of games. All ${players} players play perfectly with every hand visible, so real games will vary.`;
   chart(tricks, total);
   showThreats('threats', lost, total);
   $('alone').hidden = !alone;
-  if (alone) showAlone(alone.tricks, players, trump);
+  if (alone) showAlone(alone.tricks, trump);
   contract = { bid: top.bid, called: top.by.called, worthwhile: Boolean(best) };
   if (tipped) showTip(tipped); // its text may have changed
   if (!$('results').hidden) return; // already on screen, from fewer games
