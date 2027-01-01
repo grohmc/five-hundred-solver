@@ -5,8 +5,7 @@ How the app picks a call, shares out the games and suggests a discard, with the 
 ## Choosing the card to call
 
 The app tries the highest card you lack in each suit and shows the one that takes the most
-tricks on average. Bowers count as trumps: with spades as trump and the jack of spades in
-hand, the highest spade is the jack of clubs.
+tricks on average.
 
 If any bid can call the joker and you don't hold it, it's the only call tried. On 250 random hands
 without it, the joker took more tricks than the best other call by about 0.4 in a suit (0.5 with
@@ -16,40 +15,18 @@ The number of games in the settings is the total for all the calls. Each call fi
 of it (at least 20 games). After every round, calls more than 2 standard errors behind the
 leader drop out and the rest double their games, until one is left or the games run out.
 
-The results show once the leading call has played 100 games, and are updated every half second. Until the end,
-the call and the best bid can still change.
-
 On 104 suit and 48 no trump hands (4 players), this picked as good a call as splitting the
-games equally, and left more of them for the call on screen, so its margins are smaller:
-
-| Games | Tricks lost by not finding the best call | Share of games for the call shown |
-|---|---|---|
-| 1,000 | 0.01 suit, 0.02 no trump (equal split: 0.01, 0.03) | 55% suit, 45% no trump (equal split: 25%) |
-| 10,000 | under 0.005 (equal split: the same) | 77% suit, 67% no trump (equal split: 25%) |
-
-Trying each call on 5% of the games and then playing only the leader lost 3 to 6 times as many tricks.
+games equally, and left more of them for the call on screen, so its margins are smaller.
 
 ## Calling the joker for 10 bids only
 
-If you don't hold the joker, the 10 row of the results is for calling it and the other rows are
+With the setting to allow joker calls on 10 trick bids if you don't hold the joker, the 10 row of the results is for calling it and the other rows are
 for the best other call. The 10 bid is only recommended if it has more expected net points than
 every lower bid. The chart, average tricks and cards to watch are for the recommended bid's call.
 
 The joker plays the same rounds as the other calls but isn't compared with them, as it would
 always win. Once it has had 10% of the games it stops, unless its 10 bid could still be the best
 bid (not more than 2 standard errors behind any lower bid, or behind not bidding).
-
-The 10% is a compromise. Average margins (±) with 10,000 games, on 48 suit hands (4 players):
-
-| Joker's share | Best bid up to 9 | 10 bid |
-|---|---|---|
-| No minimum (3% on average) | 3.7 | 46 |
-| At least 10% | 3.9 | 23 |
-| At least 20% | 4.2 | 16 |
-| Equal split between all five calls | 6.8 | 16 |
-
-On 192 hands without the joker, no other call took all ten tricks more often than the joker by
-more than chance.
 
 ## Going alone
 
@@ -68,12 +45,9 @@ there are 5,456 possible ones, so about one game in 5,456 had the right one. Eac
 discard, the one the [weights](discard-tuning.md) pick.
 
 So the app plays new games. It knows 13 cards by then, and the 8 discards the weights like most play the same
-deals of the rest. That way luck mostly cancels out, and it takes fewer games to tell the discards apart. It plays
-as many games as the settings say, the same as the main simulation. Each discard starts with 1% of them (at least 20),
+deals of the rest. That way luck mostly cancels out, and it takes fewer games to tell the discards apart. Each discard starts with 1% of the games (at least 20),
 and they drop out like the calls do, except that the standard errors are of the differences between two discards on the
-same deals. The results show after the first round, or once the leading discard has played 100 games if that's sooner.
-They are updated every half second, but discards only drop out between rounds. The cards to watch are from the
-suggested discard's games.
+same deals.
 
 It looks for the most net points for the bid, and suggests the weights' pick unless the leader beats that
 by more than 1 standard error.

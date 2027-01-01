@@ -80,20 +80,6 @@ From step 6, with 480 hands for each set:
 Matching 20 samples doesn't make the rule perfect, as 20 is few enough for luck to matter. Simulating a
 discard properly still does slightly better: see the [simulation notes](simulation-notes.md#suggesting-a-discard).
 
-The split by joker, the top run and step 5 came later. Before them, no trump had one set of weights, fitted
-only on hands that held the joker or called it. Of the 16 clearest misses in 280 hands, 13 were without the joker, and
-there those weights tended to keep too many short suits and leave kings unguarded. Tricks gained a hand by the change, on hands
-the weights weren't fitted on:
-
-| | Hands | Tricks gained |
-|---|---|---|
-| No trump, all | 1,600 | +0.031 ± 0.008 |
-| No trump, holding the joker | 835 | +0.016 ± 0.008 |
-| No trump, not holding it | 765 | +0.046 ± 0.014 |
-| Suit | 480 | +0.004 ± 0.005 |
-
-Doing only some of it gained less: none for step 5 alone, and about half for splitting the weights without the top run.
-
 ## Running it
 
 From `engine/`:
